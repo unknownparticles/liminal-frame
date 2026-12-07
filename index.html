@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#11100e" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%2312110e'/%3E%3Crect x='14' y='14' width='36' height='40' fill='%23e9e2d2'/%3E%3Crect x='19' y='19' width='26' height='26' fill='%236c6557'/%3E%3C/svg%3E" />
+    <title>LIMINAL FRAME — 失真照相馆</title>
+    <meta name="description" content="A 3D photographic puzzle in an impossible hotel. Photograph the world. Put it somewhere else." />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game"></canvas>
+
+      <div id="grade" aria-hidden="true">
+        <div class="grade-vignette"></div>
+        <div class="grade-grain"></div>
+        <div class="grade-scan"></div>
+      </div>
+
+      <div id="hud" class="hud is-hidden">
+        <div class="hud-top">
+          <div class="brand">
+            <div class="brand-mark">LF</div>
+            <div class="brand-copy">
+              <strong>LIMINAL FRAME</strong>
+              <span>ROOM 043 / 03:14</span>
+            </div>
+          </div>
+
+          <div class="chapter">
+            <span class="chapter-num">CHAPTER I</span>
+            <span class="chapter-name">THE MISSING EXIT</span>
+          </div>
+
+          <div class="hud-meta">
+            <div class="hud-meter"><span id="hud-exposures">00</span><em>EXPOSURES</em></div>
+            <div class="hud-meter"><span id="hud-time">00:00</span><em>IN ROOM</em></div>
+          </div>
+        </div>
+
+        <div id="objective" class="objective">
+          <div class="objective-rule"></div>
+          <div class="objective-copy">
+            <span class="objective-label">CURRENT OBJECTIVE</span>
+            <p id="objective-text">WAKE UP.</p>
+            <span id="objective-sub">Find something that can see.</span>
+          </div>
+        </div>
+
+        <div id="reticle" class="reticle"><span></span><i></i></div>
+
+        <div id="prompt" class="prompt">
+          <span class="key" id="prompt-key">LMB</span>
+          <span class="prompt-text" id="prompt-text"></span>
+        </div>
+
+        <div id="toast" class="toast"><span></span></div>
+
+        <div id="photo-strip" class="photo-strip" aria-label="Photo inventory"></div>
+
+        <div id="film-status" class="film-status">
+          <span class="film-dot"></span>
+          <span id="film-label">NO CAMERA</span>
+          <em id="film-count">00 / 09</em>
+        </div>
+
+        <div id="viewfinder" class="viewfinder">
+          <div class="vf-mask vf-mask-l"></div>
+          <div class="vf-mask vf-mask-r"></div>
+          <div class="vf-crop">
+            <div class="vf-corner tl"></div>
+            <div class="vf-corner tr"></div>
+            <div class="vf-corner bl"></div>
+            <div class="vf-corner br"></div>
+            <div class="vf-focus" id="vf-focus"></div>
+            <div class="vf-reticle"></div>
+            <div class="vf-subject" id="vf-subject">NO SUBJECT</div>
+          </div>
+          <div class="vf-top-left">POLAROID<sup>®</sup> 600<br /><em>INSTANT FILM · 640 ASA</em></div>
+          <div class="vf-top-right"><span id="vf-mode">PROGRAM</span><br /><em>f/8 · 1/125</em></div>
+          <div class="vf-bottom-left">
+            <span class="vf-live"><i></i>LIVE VIEW</span><br />
+            <em id="vf-hint">AIM AT SOMETHING IMPOSSIBLE</em>
+          </div>
+          <div class="vf-bottom-right">E — EXPOSE<br /><em>ESC — LOWER CAMERA</em></div>
+          <div class="vf-frame-count"><span id="vf-count">00</span> / 09</div>
+          <div id="flash" class="flash"></div>
+        </div>
+
+        <div id="scope" class="scope">
+          <div class="scope-bar top"></div>
+          <div class="scope-bar bottom"></div>
+          <div class="scope-body">
+            <div class="scope-reticle">
+              <div class="scope-ring"></div>
+              <div class="scope-cross h"></div>
+              <div class="scope-cross v"></div>
+              <div class="scope-axis" id="scope-axis"></div>
+            </div>
+            <div class="scope-head">
+              <span>PARALLAX SIGHT</span>
+              <em>CALIBRATING OPTICAL COINCIDENCE</em>
+            </div>
+            <div class="scope-readout">
+              <div><span>OFFSET</span><b id="scope-offset">0.0000</b></div>
+              <div><span>ALIGNMENT</span><b id="scope-align">0%</b></div>
+            </div>
+            <div class="scope-meter"><i id="scope-meter-fill"></i></div>
+            <div class="scope-foot" id="scope-foot">HOLD THE VIEW. LET THE ROOM NOTICE.</div>
+          </div>
+        </div>
+
+        <div id="develop" class="develop">
+          <div class="develop-card">
+            <div class="develop-photo">
+              <canvas id="develop-canvas" width="720" height="880"></canvas>
+              <div id="develop-wash" class="develop-wash"></div>
+            </div>
+            <div class="develop-caption">
+              <span id="develop-label">DEVELOPING</span>
+              <em id="develop-sub">POLAROID 600 · DO NOT SHAKE</em>
+            </div>
+          </div>
+        </div>
+
+        <div id="interaction-hint" class="interaction-hint">
+          <div class="ih-keys"><b>WASD</b> MOVE <b>SPACE</b> JUMP <b>LMB</b> GRAB <b>E</b> CAMERA <b>G</b> PLACE <b>ESC</b> PAUSE</div>
+        </div>
+      </div>
+
+      <div id="screen-start" class="screen start">
+        <div class="start-grain"></div>
+        <div class="start-frame"></div>
+        <div class="start-top">
+          <span>A SMALL GAME ABOUT SEEING</span>
+          <span>ROOM&nbsp;043 · 03:14 AM</span>
+        </div>
+        <div class="start-main">
+          <div class="start-kicker"><i></i> AN ANALOG SPACE ODDITY</div>
+          <h1 class="start-title"><span>LIMINAL</span><span>FRAME</span></h1>
+          <div class="start-cn">失真照相馆</div>
+          <p class="start-tag">THE WORLD IS NOT WHAT YOU SEE.</p>
+          <button id="btn-start" class="btn-primary" type="button">
+            <span class="btn-label">ENTER THE ROOM</span>
+            <span class="btn-sub">click to wake — headphones recommended</span>
+          </button>
+          <div class="start-note">
+            <span class="start-note-line"></span>
+            <p>You have a camera. The room has an exit.<br />They are not in the same place.</p>
+          </div>
+        </div>
+
+        <aside class="start-side">
+          <div class="side-block">
+            <h3>HOW TO SEE</h3>
+            <ul class="controls-list">
+              <li><kbd>W A S D</kbd><span>walk</span></li>
+              <li><kbd>MOUSE</kbd><span>look</span></li>
+              <li><kbd>SPACE</kbd><span>jump</span></li>
+              <li><kbd>LMB</kbd><span>grab / interact</span></li>
+              <li><kbd>E</kbd><span>raise camera / expose</span></li>
+              <li><kbd>1 — 9</kbd><span>choose photograph</span></li>
+              <li><kbd>WHEEL</kbd><span>resize placement</span></li>
+              <li><kbd>G</kbd><span>place photograph</span></li>
+              <li><kbd>ESC</kbd><span>lower camera / pause</span></li>
+            </ul>
+          </div>
+          <div class="side-block side-tip">
+            <h3>A NOTE FROM THE MANAGEMENT</h3>
+            <p>Photographs may be placed on any surface. Some surfaces remember what was photographed.</p>
+            <p class="side-tip-dim">Touch screens are supported.</p>
+          </div>
+        </aside>
+
+        <div class="start-foot">
+          <span>LIMINAL FRAME © 1974—FOREVER</span>
+          <span>FOUND FOOTAGE / UNFOUND ROOM</span>
+        </div>
+      </div>
+
+      <div id="screen-pause" class="screen pause is-hidden">
+        <div class="pause-panel">
+          <span class="pause-kicker">THE ROOM WAITS</span>
+          <h2>PAUSED</h2>
+          <div class="pause-stats">
+            <div><span>EXPOSURES</span><b id="pause-exposures">0</b></div>
+            <div><span>TIME IN ROOM</span><b id="pause-time">00:00</b></div>
+            <div><span>OBJECTIVE</span><b id="pause-objective">—</b></div>
+          </div>
+          <div class="pause-controls">
+            <div><kbd>WASD</kbd> move <kbd>MOUSE</kbd> look <kbd>SPACE</kbd> jump</div>
+            <div><kbd>LMB</kbd> grab / interact <kbd>E</kbd> camera <kbd>G</kbd> place</div>
+            <div><kbd>1–9</kbd> choose photo <kbd>WHEEL</kbd> resize <kbd>ESC</kbd> pause</div>
+          </div>
+          <div class="pause-actions">
+            <button id="btn-resume" class="btn-ghost" type="button">RESUME</button>
+            <button id="btn-restart" class="btn-ghost btn-danger" type="button">START OVER</button>
+          </div>
+          <p class="pause-foot">THE WORLD IS NOT WHAT YOU SEE.</p>
+        </div>
+      </div>
+
+      <div id="screen-ending" class="screen ending is-hidden">
+        <div class="ending-light"></div>
+        <div class="ending-content">
+          <span class="ending-kicker">ROOM 043 — NO LONGER FOUND</span>
+          <h2 class="ending-title">THE MISSING<br /><i>EXIT</i></h2>
+          <p class="ending-line">You did not find the way out.<br />You made one.</p>
+          <div class="ending-stats">
+            <div><span>TIME IN ROOM</span><b id="end-time">00:00</b></div>
+            <div><span>EXPOSURES</span><b id="end-exposures">0</b></div>
+            <div><span>PHOTOGRAPHS PLACED</span><b id="end-placed">0</b></div>
+          </div>
+          <p class="ending-quote">“THE WORLD IS NOT WHAT YOU SEE.<br />IT IS WHAT YOU PUT ON THE WALL.”</p>
+          <button id="btn-replay" class="btn-primary" type="button">
+            <span class="btn-label">RETURN TO ROOM 043</span>
+            <span class="btn-sub">it will not be exactly the same</span>
+          </button>
+          <span class="ending-sig">LIMINAL FRAME — A POSTCARD FROM ELSEWHERE</span>
+        </div>
+      </div>
+
+      <div id="mobile" class="mobile is-hidden">
+        <button id="mobile-pause" class="mobile-pause" type="button" aria-label="Pause">II</button>
+        <div id="stick" class="stick">
+          <div class="stick-ring"></div>
+          <div id="stick-knob" class="stick-knob"></div>
+        </div>
+        <div class="m-buttons">
+          <button class="m-btn m-btn-small" data-action="jump" type="button">JUMP</button>
+          <button class="m-btn m-btn-cam" data-action="camera" type="button">CAMERA</button>
+          <button class="m-btn m-btn-photo" data-action="shoot" type="button">SHOOT</button>
+          <button class="m-btn m-btn-small" data-action="place" type="button">PLACE</button>
+          <button class="m-btn m-btn-small" data-action="interact" type="button">USE</button>
+        </div>
+        <div id="mobile-strip" class="mobile-strip"></div>
+      </div>
+
+      <div id="whiteout" class="whiteout"></div>
+      <div id="fade" class="fade"></div>
+      <div id="title-card" class="title-card"><span>LIMINAL FRAME</span><em>THE MISSING EXIT</em></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

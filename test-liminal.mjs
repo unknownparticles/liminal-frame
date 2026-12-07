@@ -1,0 +1,17 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--ignore-gpu-blocklist','--enable-webgl','--use-angle=metal'] });
+const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1 });
+const logs = [];
+page.on('console', m => logs.push(`[${m.type()}] ${m.text()}`));
+page.on('pageerror', e => logs.push(`[pageerror] ${e.stack || e.message}`));
+await page.goto('http://127.0.0.1:5173/', { waitUntil: 'networkidle' });
+await page.waitForTimeout(3500);
+await page.screenshot({ path: '/tmp/lf-start.png' });
+console.log('has debug:', await page.evaluate(() => !!window.__liminal));
+console.log('info:', JSON.stringify(await page.evaluate(() => window.__liminal?.info())));
+await page.click('#btn-start');
+await page.waitForTimeout(2500);
+await page.screenshot({ path: '/tmp/lf-room.png' });
+console.log('info after start:', JSON.stringify(await page.evaluate(() => window.__liminal?.info())));
+console.log('LOGS:\n' + logs.slice(0,60).join('\n'));
+await browser.close();
