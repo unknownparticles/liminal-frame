@@ -89,6 +89,7 @@ export class Level {
   loopDoor2Open = false;
 
   private doors: DoorAnim[] = [];
+  private exitDoorBacking!: THREE.Mesh;
   private flickerLights: { light: THREE.Light; base: number; seed: number }[] = [];
   private animatedProps: { mesh: THREE.Group; base: THREE.Vector3; phase: number; amp: number }[] = [];
   private dustSeeds: Float32Array | null = null;
@@ -1633,7 +1634,7 @@ export class Level {
     const z = -1.55;
     const y = 4.65;
     // reveal
-    this.addBox(0.1, 2.15, 1.5, x + 0.08, y + 1.075, z, m.ceiling, {
+    this.exitDoorBacking = this.addBox(0.1, 2.15, 1.5, x + 0.08, y + 1.075, z, m.ceiling, {
       collider: false,
       placeable: false,
       tile: 1,
@@ -2146,6 +2147,7 @@ export class Level {
     if (this.exitOpened) return;
     this.exitOpened = true;
     this.exitDoorPivot.rotation.y = 0;
+    this.exitDoorBacking.visible = false;
     if (this.exitDoorBody) {
       this.world.removeBody(this.exitDoorBody);
       this.exitDoorBody = null;

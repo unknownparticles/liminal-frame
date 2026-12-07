@@ -589,6 +589,7 @@ export class Game {
     this.ui.updateTime(this.elapsed);
     this.ui.setExposures(this.exposuresTotal);
     if (this.cameraMode) this.ui.setViewfinderCount(this.photos.items.length, 9);
+    this.checkEndingTrigger();
   }
 
   private handleActions(dt: number) {
@@ -832,7 +833,8 @@ export class Game {
     this.camera.getWorldPosition(origin);
     this.camera.getWorldDirection(dir);
     this.raycaster.set(origin, dir);
-    this.raycaster.far = 4.2;
+    // Allow for the spring arm behind the player when measuring interaction reach.
+    this.raycaster.far = origin.distanceTo(this.player.eye) + 2;
     const hits = this.raycaster.intersectObjects(this.rayTargets, true);
     this.aimTarget = { kind: 'none', distance: 0 };
     for (const h of hits) {
@@ -1191,8 +1193,7 @@ export class Game {
   /* ------------------------------------------------------------------ */
 
   private checkEndingTrigger() {
-    if (this.endingStarted) return;
-    if (!this.level.exitOpened) return;
+    if (this.state !== 'playing' || !this.level.exitOpened) return;
     const p = this.player.body.position;
     if (p.x > 24.9 && p.y > 4.2) {
       this.startEnding();
@@ -1203,6 +1204,7 @@ export class Game {
     if (this.endingStarted) return;
     this.endingStarted = true;
     this.state = 'ending';
+    this.input.exitPointerLock();
     this.endingT = 0;
     this.player.freeze(true);
     this.player.setMode('cinematic');
