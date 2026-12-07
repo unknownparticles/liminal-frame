@@ -1735,6 +1735,9 @@ body {
 }
 
 .m-btn[data-action="place"] { grid-column: 1; grid-row: 2; }
+.m-btn[data-action="rotate"] { grid-column: 2; grid-row: 2; }
+.mobile.is-viewfinding .m-btn[data-action="rotate"],
+.mobile.is-viewfinding .m-btn[data-action="place"] { display: none; }
 .m-btn[data-action="jump"] { position: absolute; right: 150px; bottom: 4px; width: 52px; height: 52px; }
 .m-btn[data-action="interact"] { position: absolute; right: 20px; bottom: 210px; width: 52px; height: 52px; }
 

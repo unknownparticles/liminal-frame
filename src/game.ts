@@ -68,8 +68,9 @@ const FilmShader = {
 type GameState = 'menu' | 'playing' | 'paused' | 'ending';
 
 interface AimTarget {
-  kind: 'prop' | 'interactable' | 'blocked' | 'none';
+  kind: 'prop' | 'interactable' | 'photo' | 'blocked' | 'none';
   prop?: Prop;
+  photo?: THREE.Object3D;
   interactable?: import('./level').Interactable;
   distance: number;
 }
@@ -354,6 +355,7 @@ export class Game {
     if (this.sightActive) this.exitSight();
     if (this.cameraMode) this.exitViewfinder();
     if (this.grabbed) this.releaseGrab();
+    this.photos.clearPreview();
     this.state = 'paused';
     this.player.freeze(true);
     this.ui.setPrompt(null);
@@ -555,6 +557,7 @@ export class Game {
 
     const allowPlacement =
       !this.cameraMode &&
+      !this.grabbed &&
       this.photos.hasCamera &&
       this.photos.items.length > 0 &&
       !this.portalCinematic &&
@@ -626,8 +629,10 @@ export class Game {
         this.audio.ui();
       }
     }
-    if (this.input.pressed.has('KeyQ')) this.photos.cycle(-1);
-    if (this.input.pressed.has('KeyR')) this.photos.cycle(1);
+    if (this.input.pressed.has('KeyR') && this.photos.selectedItem && !this.cameraMode) {
+      this.photos.rotate(this.input.sprint ? -1 : 1);
+      this.audio.ui();
+    }
     if (this.input.clicked && !this.cameraMode && this.capturePending <= 0 && this.developing <= 0) {
       this.onPrimary();
     }
@@ -637,6 +642,17 @@ export class Game {
   private onPrimary() {
     if (this.grabbed) {
       this.releaseGrab();
+      return;
+    }
+    if (this.aimTarget.kind === 'photo' && this.aimTarget.photo) {
+      if (this.photos.pickUp(this.aimTarget.photo)) {
+        this.ui.renderInventory(this.photos.thumbs, this.photos.selected, {
+          hasCamera: true, max: this.photos.max,
+        });
+        this.audio.pickup();
+      } else if (this.photos.full) {
+        this.ui.toast('THE FILM PACK IS FULL. PLACE A PHOTOGRAPH FIRST.');
+      }
       return;
     }
     if (this.aimTarget.kind === 'prop' && this.aimTarget.prop) {
@@ -682,6 +698,7 @@ export class Game {
       return;
     }
     this.cameraMode = true;
+    this.photos.clearPreview();
     this.player.setMode('first');
     this.ui.showViewfinder(true);
     this.ui.setMode('viewfinder');
@@ -763,6 +780,8 @@ export class Game {
   }
 
   private placePhoto() {
+    if (this.cameraMode || this.grabbed || this.capturePending > 0 ||
+      this.developing > 0 || this.portalCinematic) return;
     if (!this.photos.hasCamera) {
       this.audio.error();
       return;
@@ -843,9 +862,14 @@ export class Game {
     // Allow for the spring arm behind the player when measuring interaction reach.
     this.raycaster.far = origin.distanceTo(this.player.eye) + 2;
     const hits = this.raycaster.intersectObjects(this.rayTargets, true);
+    this.raycaster.intersectObjects(this.photos.placedMeshes, false, hits);
     this.aimTarget = { kind: 'none', distance: 0 };
     for (const h of hits) {
       const obj = h.object;
+      if (this.photos.isPlacedPhoto(obj)) {
+        this.aimTarget = { kind: 'photo', photo: obj, distance: h.distance };
+        return;
+      }
       const inter = obj.userData.interactable as import('./level').Interactable | undefined;
       const prop = obj.userData.prop as Prop | undefined;
       if (prop) {
@@ -877,18 +901,15 @@ export class Game {
       this.ui.setReticle(true, true);
       return;
     }
-    if (allowPlacement && this.photos.placement) {
-      if (this.photos.placement.special) {
-        this.ui.setPrompt('G', 'PLACE THE CORRIDOR', true);
-      } else {
-        this.ui.setPrompt('G', 'PLACE PHOTOGRAPH  ·  WHEEL TO RESIZE', false);
-      }
+    const t = this.aimTarget;
+    const use = this.ui.isTouch ? 'USE' : 'LMB';
+    if (t.kind === 'photo') {
+      this.ui.setPrompt(use, 'PICK UP PHOTOGRAPH');
       this.ui.setReticle(true, true);
       return;
     }
-    const t = this.aimTarget;
     if (t.kind === 'prop' && t.prop) {
-      this.ui.setPrompt('LMB', `GRAB ${t.prop.name}`, false);
+      this.ui.setPrompt(use, `GRAB ${t.prop.name}`, false);
       this.ui.setReticle(true, true);
       return;
     }
@@ -904,7 +925,15 @@ export class Game {
           label = 'CLIMB ONTO THE OBSERVATION PLATFORM';
         }
       }
-      this.ui.setPrompt(t.interactable.key, label, t.interactable.id === 'sight');
+      this.ui.setPrompt(this.ui.isTouch ? use : t.interactable.key, label, t.interactable.id === 'sight');
+      this.ui.setReticle(true, true);
+      return;
+    }
+    if (allowPlacement && this.photos.placement) {
+      const special = this.photos.placement.special;
+      const label = special ? 'PLACE THE CORRIDOR' :
+        this.ui.isTouch ? 'PLACE PHOTOGRAPH · ROTATE TO ADJUST' : 'PLACE PHOTOGRAPH · R ROTATES · WHEEL RESIZES';
+      this.ui.setPrompt(this.ui.isTouch ? 'PLACE' : 'G', label, special);
       this.ui.setReticle(true, true);
       return;
     }
@@ -1101,6 +1130,7 @@ export class Game {
   private enterSight() {
     if (this.sightActive) return;
     this.setStage(6);
+    this.photos.clearPreview();
     this.sightActive = true;
     this.sightAlign = 0;
     this.sightT = 0;
@@ -1227,6 +1257,7 @@ export class Game {
     this.endingStarted = true;
     this.state = 'ending';
     this.input.exitPointerLock();
+    this.photos.clearPreview();
     this.endingT = 0;
     this.player.freeze(true);
     this.player.setMode('cinematic');
@@ -1355,6 +1386,12 @@ export class Game {
         break;
       case 'place':
         this.placePhoto();
+        break;
+      case 'rotate':
+        if (!this.cameraMode && this.photos.selectedItem) {
+          this.photos.rotate(1);
+          this.audio.ui();
+        }
         break;
       case 'interact':
         if (this.cameraMode) this.capturePhoto();

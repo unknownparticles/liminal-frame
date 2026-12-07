@@ -70,6 +70,7 @@ export class UI {
   private endPlaced = $('end-placed');
   private mobile = $('mobile');
   private mobilePause = $('mobile-pause');
+  private mobileRotate = $('mobile-rotate');
   private stick = $('stick');
   private knob = $('stick-knob');
   private interactionHint = $('interaction-hint');
@@ -321,6 +322,7 @@ export class UI {
     build(this.mobileStrip, true);
     this.filmLabel.textContent = opts.hasCamera ? 'POLAROID 600' : 'NO CAMERA';
     this.filmCount.textContent = `${String(thumbs.length).padStart(2, '0')} / ${String(opts.max).padStart(2, '0')}`;
+    this.mobileRotate.hidden = thumbs.length === 0;
   }
 
   markNewPhoto() {
@@ -366,6 +368,7 @@ export class UI {
     this.hud.classList.toggle('is-scope', mode === 'sight');
     this.hud.classList.toggle('is-cinematic', mode === 'cinematic' || mode === 'ending');
     this.mobile.classList.toggle('is-sighting', mode === 'sight');
+    this.mobile.classList.toggle('is-viewfinding', mode === 'viewfinder');
     this.mobilePause.textContent = mode === 'sight' ? 'BACK' : 'II';
     this.mobilePause.setAttribute('aria-label', mode === 'sight' ? 'Leave sight' : 'Pause');
     if (mode !== 'explore') this.setPrompt(null);

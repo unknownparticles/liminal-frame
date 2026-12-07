@@ -163,7 +163,7 @@
               <li><kbd>LMB</kbd><span>grab / interact</span></li>
               <li><kbd>E</kbd><span>raise camera / expose</span></li>
               <li><kbd>1 — 9</kbd><span>choose photograph</span></li>
-              <li><kbd>WHEEL</kbd><span>resize placement</span></li>
+              <li><kbd>R / WHEEL</kbd><span>rotate / resize photo</span></li>
               <li><kbd>G</kbd><span>place photograph</span></li>
               <li><kbd>ESC</kbd><span>lower camera / pause</span></li>
             </ul>
@@ -193,7 +193,7 @@
           <div class="pause-controls">
             <div><kbd>WASD</kbd> move <kbd>MOUSE</kbd> look <kbd>SPACE</kbd> jump</div>
             <div><kbd>LMB</kbd> grab / interact <kbd>E</kbd> camera <kbd>G</kbd> place</div>
-            <div><kbd>1–9</kbd> choose photo <kbd>WHEEL</kbd> resize <kbd>ESC</kbd> pause</div>
+            <div><kbd>1–9</kbd> choose photo <kbd>R</kbd> rotate <kbd>WHEEL</kbd> resize <kbd>ESC</kbd> pause</div>
           </div>
           <div class="pause-actions">
             <button id="btn-resume" class="btn-ghost" type="button">RESUME</button>
@@ -234,6 +234,7 @@
           <button class="m-btn m-btn-cam" data-action="camera" type="button">CAMERA</button>
           <button class="m-btn m-btn-photo" data-action="shoot" type="button">SHOOT</button>
           <button class="m-btn m-btn-small" data-action="place" type="button">PLACE</button>
+          <button id="mobile-rotate" class="m-btn m-btn-small" data-action="rotate" type="button" hidden>ROTATE</button>
           <button class="m-btn m-btn-small" data-action="interact" type="button">USE</button>
         </div>
         <div id="mobile-strip" class="mobile-strip"></div>

@@ -21,6 +21,16 @@ interface Placement {
   object: THREE.Object3D;
 }
 
+interface PrintedPhoto {
+  item: PhotoItem;
+  mesh: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial[]>;
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  rotation: THREE.Quaternion;
+  surfaceRotation: THREE.Quaternion;
+  elapsed: number;
+}
+
 const PAPER = '#e9e0cf';
 const INK = '#4c4437';
 
@@ -46,9 +56,11 @@ export class PhotoSystem {
   selected = 0;
   max = 9;
   sizeScale = 1;
+  rotation = 0;
   placement: Placement | null = null;
   hasCamera = false;
   placedCount = 0;
+  readonly placedMeshes: THREE.Object3D[] = [];
 
   onPortalOpened?: () => void;
   onPortalComplete?: () => void;
@@ -60,6 +72,8 @@ export class PhotoSystem {
   private ghostPlane: THREE.Mesh;
   private ghostOutline: THREE.LineLoop;
   private ghostGlow: THREE.Mesh;
+  private heldPhoto: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private printedPhotos = new Map<THREE.Object3D, PrintedPhoto>();
   private captureRenderer: THREE.WebGLRenderer;
   private photoCam: THREE.PerspectiveCamera;
   private noise: HTMLCanvasElement;
@@ -70,6 +84,10 @@ export class PhotoSystem {
     group: THREE.Group;
     plane: THREE.Mesh;
     glow: THREE.Mesh;
+    from: THREE.Vector3;
+    to: THREE.Vector3;
+    fromRotation: THREE.Quaternion;
+    toRotation: THREE.Quaternion;
   } | null = null;
   private raycaster = new THREE.Raycaster();
 
@@ -136,6 +154,14 @@ export class PhotoSystem {
     this.ghost.visible = false;
     this.ghost.renderOrder = 11;
     level.group.add(this.ghost);
+
+    this.heldPhoto = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.18, 0.22),
+      new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false, toneMapped: false }),
+    );
+    this.heldPhoto.renderOrder = 30;
+    this.heldPhoto.visible = false;
+    player.camera.add(this.heldPhoto);
   }
 
   get selectedItem(): PhotoItem | null {
@@ -156,12 +182,6 @@ export class PhotoSystem {
     this.refreshGhostTexture();
   }
 
-  cycle(dir: number) {
-    if (!this.items.length) return;
-    this.selected = (this.selected + dir + this.items.length) % this.items.length;
-    this.refreshGhostTexture();
-  }
-
   addItem(item: PhotoItem) {
     this.items.push(item);
     this.selected = this.items.length - 1;
@@ -171,7 +191,7 @@ export class PhotoSystem {
   removeSelected() {
     if (!this.items.length) return;
     this.items.splice(this.selected, 1);
-    this.selected = Math.min(this.selected, this.items.length - 1);
+    this.selected = Math.max(0, Math.min(this.selected, this.items.length - 1));
     this.refreshGhostTexture();
   }
 
@@ -180,14 +200,26 @@ export class PhotoSystem {
     return this.sizeScale;
   }
 
+  rotate(dir: number) {
+    this.rotation = (this.rotation + dir * Math.PI / 12) % (Math.PI * 2);
+  }
+
+  clearPreview() {
+    this.placement = null;
+    this.ghost.visible = false;
+    this.heldPhoto.visible = false;
+  }
+
   private refreshGhostTexture() {
     const item = this.selectedItem;
     if (!item) {
-      this.ghost.visible = false;
+      this.clearPreview();
       return;
     }
     (this.ghostPlane.material as THREE.MeshBasicMaterial).map = item.texture;
     (this.ghostPlane.material as THREE.MeshBasicMaterial).needsUpdate = true;
+    this.heldPhoto.material.map = item.texture;
+    this.heldPhoto.material.needsUpdate = true;
   }
 
   /* ------------------------------------------------------------------ */
@@ -225,9 +257,7 @@ export class PhotoSystem {
     this.player.setViewModelVisible(false);
     const meshVisible = this.player.mesh.visible;
     this.player.mesh.visible = false;
-    this.ghost.visible = false;
-    const hiddenPlaced: THREE.Object3D[] = [];
-    this.ghost.visible = false;
+    this.clearPreview();
 
     let canvas: HTMLCanvasElement;
     try {
@@ -236,7 +266,6 @@ export class PhotoSystem {
     } finally {
       this.player.setViewModelVisible(vmVisible);
       this.player.mesh.visible = meshVisible;
-      for (const o of hiddenPlaced) o.visible = true;
     }
 
     const texture = new THREE.CanvasTexture(canvas);
@@ -382,13 +411,25 @@ export class PhotoSystem {
   }
 
   update(dt: number, allowPlacement: boolean) {
+    for (const photo of this.printedPhotos.values()) {
+      if (photo.elapsed >= 0.48) continue;
+      photo.elapsed = Math.min(0.48, photo.elapsed + dt);
+      const progress = photo.elapsed / 0.48;
+      const eased = 1 - Math.pow(1 - progress, 3);
+      photo.mesh.position.lerpVectors(photo.from, photo.to, eased);
+      photo.mesh.quaternion.slerpQuaternions(photo.rotation, photo.surfaceRotation, eased);
+      photo.mesh.scale.setScalar(THREE.MathUtils.lerp(0.5, 1, eased));
+      if (progress === 1) this.placedMeshes.push(photo.mesh);
+    }
     // portal cinematic
     if (this.portalSequence) {
       const seq = this.portalSequence;
       seq.t += dt;
-      const grow = Math.min(1, seq.t / 1.25);
-      const ease = 1 - Math.pow(1 - grow, 3);
-      const s = 0.55 + ease * 0.45;
+      const travel = 1 - Math.pow(1 - Math.min(1, seq.t / 0.55), 3);
+      seq.group.position.lerpVectors(seq.from, seq.to, travel);
+      seq.group.quaternion.slerpQuaternions(seq.fromRotation, seq.toRotation, travel);
+      const grow = Math.min(1, Math.max(0, (seq.t - 0.35) / 0.9));
+      const s = 0.08 + travel * 0.24 + (1 - Math.pow(1 - grow, 3)) * 0.68;
       seq.group.scale.set(s, s, 1);
       if (!seq.opened && seq.t >= 0.9) {
         seq.opened = true;
@@ -410,13 +451,16 @@ export class PhotoSystem {
     }
 
     const item = this.selectedItem;
-    this.placement = null;
     if (!allowPlacement || !this.hasCamera || !item) {
-      this.ghost.visible = false;
+      this.clearPreview();
       return;
     }
 
     const cam = this.player.camera;
+    this.placement = null;
+    this.heldPhoto.visible = true;
+    this.heldPhoto.position.set(cam.aspect * 0.28, -0.27, -0.78);
+    this.heldPhoto.rotation.set(-0.05, -0.13, this.rotation - 0.1);
     const origin = new THREE.Vector3();
     const dir = new THREE.Vector3();
     cam.getWorldPosition(origin);
@@ -470,6 +514,7 @@ export class PhotoSystem {
       const point = hit.point.clone().addScaledVector(normal, 0.012);
       this.ghost.position.copy(point);
       this.orientToSurface(this.ghost, normal, dir);
+      this.ghost.rotateZ(this.rotation);
       this.ghost.scale.set(this.sizeScale, this.sizeScale, 1);
       (this.ghostOutline.material as THREE.LineBasicMaterial).color.set(0xf0c69a);
       (this.ghostGlow.material as THREE.MeshBasicMaterial).opacity = 0.14;
@@ -491,61 +536,56 @@ export class PhotoSystem {
     }
     this.placePlain(item, this.placement.point, this.placement.normal, this.sizeScale);
     this.removeSelected();
-    this.placement = null;
-    this.ghost.visible = false;
+    this.clearPreview();
     this.placedCount++;
     this.onPlaced?.(item);
     return 'placed';
   }
 
-  private placePlain(item: PhotoItem, point: THREE.Vector3, normal: THREE.Vector3, scale: number) {
-    const group = new THREE.Group();
-    const w = 0.4 * scale;
-    const h = 0.49 * scale;
-    const backing = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, 0.006),
-      new THREE.MeshStandardMaterial({ color: 0xe9e0cf, roughness: 0.92 }),
-    );
-    backing.position.z = -0.004;
-    group.add(backing);
-    const plane = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, h),
-      new THREE.MeshStandardMaterial({
-        map: item.texture,
-        roughness: 0.72,
-        metalness: 0,
-      }),
-    );
-    plane.position.z = 0.001;
-    group.add(plane);
-    // tape at the top corners
-    const tapeMat = new THREE.MeshBasicMaterial({ color: 0xd9c99e, transparent: true, opacity: 0.62 });
-    for (const s of [-1, 1]) {
-      const tape = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.26, h * 0.1), tapeMat);
-      tape.position.set(s * w * 0.42, h * 0.44, 0.005);
-      tape.rotation.z = s * 0.5;
-      group.add(tape);
-    }
-    group.position.copy(point);
-    const dir = new THREE.Vector3();
-    this.player.camera.getWorldDirection(dir);
-    this.orientToSurface(group, normal, dir);
-    this.level.group.add(group);
-    group.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) {
-        o.castShadow = false;
-        o.receiveShadow = false;
-      }
-    });
-    this.placedGroups.push(group);
+  isPlacedPhoto(mesh: THREE.Object3D) {
+    return this.printedPhotos.has(mesh);
   }
 
-  private placedGroups: THREE.Group[] = [];
+  pickUp(mesh: THREE.Object3D) {
+    const photo = this.printedPhotos.get(mesh);
+    if (!photo || this.full) return false;
+    this.printedPhotos.delete(mesh);
+    const index = this.placedMeshes.indexOf(mesh);
+    if (index !== -1) this.placedMeshes.splice(index, 1);
+    photo.mesh.removeFromParent();
+    photo.mesh.geometry.dispose();
+    for (const material of new Set(photo.mesh.material)) material.dispose();
+    this.addItem(photo.item);
+    return true;
+  }
+
+  private placePlain(item: PhotoItem, point: THREE.Vector3, normal: THREE.Vector3, scale: number) {
+    const paper = new THREE.MeshStandardMaterial({ color: 0xe9e0cf, roughness: 0.92 });
+    const front = new THREE.MeshStandardMaterial({ map: item.texture, roughness: 0.72 });
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4 * scale, 0.49 * scale, 0.006),
+      [paper, paper, paper, paper, front, paper],
+    );
+    const direction = this.player.camera.getWorldDirection(new THREE.Vector3());
+    this.orientToSurface(mesh, normal, direction);
+    mesh.rotateZ(this.rotation);
+    const surfaceRotation = mesh.quaternion.clone();
+    const from = this.heldPhoto.getWorldPosition(new THREE.Vector3());
+    const rotation = this.heldPhoto.getWorldQuaternion(new THREE.Quaternion());
+    mesh.position.copy(from);
+    mesh.quaternion.copy(rotation);
+    mesh.scale.setScalar(0.5);
+    this.level.group.add(mesh);
+    this.printedPhotos.set(mesh, { item, mesh, from, to: point, rotation, surfaceRotation, elapsed: 0 });
+  }
 
   private startPortal(item: PhotoItem) {
+    const from = this.heldPhoto.getWorldPosition(new THREE.Vector3());
+    const to = new THREE.Vector3(6.415, 1.45, 0.5);
+    const fromRotation = this.heldPhoto.getWorldQuaternion(new THREE.Quaternion());
+    const toRotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
     this.removeSelected();
-    this.placement = null;
-    this.ghost.visible = false;
+    this.clearPreview();
     this.placedCount++;
     const group = new THREE.Group();
     const plane = new THREE.Mesh(
@@ -572,11 +612,11 @@ export class PhotoSystem {
     );
     glow.position.z = -0.02;
     group.add(glow);
-    group.position.set(6.415, 1.45, 0.5);
-    group.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
-    group.scale.set(0.55, 0.55, 1);
+    group.position.copy(from);
+    group.quaternion.copy(fromRotation);
+    group.scale.set(0.08, 0.08, 1);
     this.level.group.add(group);
-    this.portalSequence = { t: 0, opened: false, group, plane, glow };
+    this.portalSequence = { t: 0, opened: false, group, plane, glow, from, to, fromRotation, toRotation };
   }
 
   /** Called from the game when the player aims at the mirror. */
