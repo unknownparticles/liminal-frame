@@ -1821,7 +1821,7 @@ export class Level {
     const cameraInteract: Interactable = {
       id: 'camera',
       meshes: [cam],
-      label: 'TAKE THE CAMERA',
+      label: '拿起相机',
       key: 'LMB',
       enabled: true,
     };
@@ -1883,7 +1883,7 @@ export class Level {
     const loopInteract: Interactable = {
       id: 'loopdoor',
       meshes: [this.loopDoorPivot],
-      label: 'OPEN THE DOOR',
+      label: '打开门',
       key: 'LMB',
       enabled: true,
     };
@@ -1893,7 +1893,7 @@ export class Level {
     const loop2Interact: Interactable = {
       id: 'loopdoor2',
       meshes: [this.loopDoor2Pivot],
-      label: 'OPEN THE DOOR',
+      label: '打开门',
       key: 'LMB',
       enabled: true,
     };
@@ -1903,7 +1903,7 @@ export class Level {
     const staffInteract: Interactable = {
       id: 'staffdoor',
       meshes: [this.staffDoorMesh],
-      label: 'TRY THE HANDLE',
+      label: '试试门把手',
       key: 'LMB',
       enabled: true,
     };
@@ -1913,7 +1913,7 @@ export class Level {
     const sightInteract: Interactable = {
       id: 'sight',
       meshes: [this.sightGroup],
-      label: 'LOOK THROUGH THE SIGHT',
+      label: '使用观测镜',
       key: 'LMB',
       enabled: true,
     };
@@ -1923,7 +1923,7 @@ export class Level {
     const exitInteract: Interactable = {
       id: 'exit',
       meshes: [this.exitDoorPivot],
-      label: 'OPEN THE EXIT',
+      label: '打开红门',
       key: 'LMB',
       enabled: false,
     };

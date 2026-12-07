@@ -4,6 +4,7 @@ export interface UIHandlers {
   onRestart: () => void;
   onSelectPhoto: (index: number) => void;
   onMobileAction: (action: string) => void;
+  onToggleGuide: () => void;
   onStick: (x: number, y: number) => void;
 }
 
@@ -29,6 +30,10 @@ export class UI {
   private hud = $('hud');
   private objectiveText = $('objective-text');
   private objectiveSub = $('objective-sub');
+  private guideToggle = $('btn-guide');
+  private guideMarker = $('guide-marker');
+  private guideLabel = $('guide-label');
+  private guideArrow = $('guide-arrow');
   private exposures = $('hud-exposures');
   private clock = $('hud-time');
   private prompt = $('prompt');
@@ -87,6 +92,8 @@ export class UI {
     this.bindButton('btn-resume', () => this.handlers?.onResume());
     this.bindButton('btn-restart', () => this.handlers?.onRestart());
     this.bindButton('btn-replay', () => this.handlers?.onRestart());
+    this.bindButton('btn-guide', () => this.handlers?.onToggleGuide());
+    if (this.isTouch) this.guideToggle.classList.add('is-touch');
     this.bindButton('mobile-pause', () => this.handlers?.onMobileAction('pause'));
     document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((b) => {
       b.addEventListener('click', (e) => {
@@ -236,6 +243,23 @@ export class UI {
     if (sub !== undefined) this.objectiveSub.textContent = sub;
   }
 
+  setGuideEnabled(enabled: boolean) {
+    this.guideToggle.setAttribute('aria-pressed', String(enabled));
+    this.guideToggle.querySelector('span')!.textContent = enabled ? '隐藏目标标记' : '显示目标标记';
+    if (!enabled) this.hideGuideMarker();
+  }
+
+  setGuideMarker(label: string, x: number, y: number, arrow: string) {
+    if (this.guideLabel.textContent !== label) this.guideLabel.textContent = label;
+    if (this.guideArrow.textContent !== arrow) this.guideArrow.textContent = arrow;
+    this.guideMarker.hidden = false;
+    this.guideMarker.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -50%)`;
+  }
+
+  hideGuideMarker() {
+    this.guideMarker.hidden = true;
+  }
+
   setExposures(n: number) {
     this.exposures.textContent = String(n).padStart(2, '0');
   }
@@ -312,7 +336,7 @@ export class UI {
         btn.appendChild(num);
         const tag = document.createElement('span');
         tag.className = 'sp-tag';
-        tag.textContent = t.kind === 'corridor' ? 'ANOM' : 'ROOM';
+        tag.textContent = t.kind === 'corridor' ? '走廊' : '普通';
         btn.appendChild(tag);
         container.appendChild(btn);
         if (!small && i === selected) {

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -39,13 +39,20 @@
           </div>
         </div>
 
-        <div id="objective" class="objective">
+        <div id="objective" class="objective" aria-live="polite" aria-atomic="true">
           <div class="objective-rule"></div>
           <div class="objective-copy">
-            <span class="objective-label">CURRENT OBJECTIVE</span>
-            <p id="objective-text">WAKE UP.</p>
-            <span id="objective-sub">Find something that can see.</span>
+            <span class="objective-label">当前目标</span>
+            <p id="objective-text">拿起相机</p>
+            <span id="objective-sub">相机在亮着台灯的书桌上。</span>
+            <button id="btn-guide" class="guide-toggle" type="button" aria-pressed="true">
+              <kbd>H</kbd><span>隐藏目标标记</span>
+            </button>
           </div>
+        </div>
+
+        <div id="guide-marker" class="guide-marker" hidden aria-hidden="true">
+          <span id="guide-arrow"></span><span id="guide-label"></span>
         </div>
 
         <div id="reticle" class="reticle"><span></span><i></i></div>
@@ -75,15 +82,15 @@
             <div class="vf-corner br"></div>
             <div class="vf-focus" id="vf-focus"></div>
             <div class="vf-reticle"></div>
-            <div class="vf-subject" id="vf-subject">NO SUBJECT</div>
+            <div class="vf-subject" id="vf-subject">对准铜框镜子</div>
           </div>
           <div class="vf-top-left">POLAROID<sup>®</sup> 600<br /><em>INSTANT FILM · 640 ASA</em></div>
           <div class="vf-top-right"><span id="vf-mode">PROGRAM</span><br /><em>f/8 · 1/125</em></div>
           <div class="vf-bottom-left">
             <span class="vf-live"><i></i>LIVE VIEW</span><br />
-            <em id="vf-hint">AIM AT SOMETHING IMPOSSIBLE</em>
+            <em id="vf-hint">将镜子移到准星中央</em>
           </div>
-          <div class="vf-bottom-right">E — EXPOSE<br /><em>ESC — LOWER CAMERA</em></div>
+          <div class="vf-bottom-right">E 拍照<br /><em>Esc 放下相机</em></div>
           <div class="vf-frame-count"><span id="vf-count">00</span> / 09</div>
           <div id="flash" class="flash"></div>
         </div>
@@ -101,15 +108,14 @@
             <i id="scope-near" class="scope-marker scope-marker-near" aria-hidden="true"></i>
             <i id="scope-far" class="scope-marker scope-marker-far" aria-hidden="true"></i>
             <div class="scope-head">
-              <span>PARALLAX SIGHT</span>
-              <em>CALIBRATING OPTICAL COINCIDENCE</em>
+              <span>观测镜</span>
             </div>
             <div class="scope-readout">
-              <div><span>OFFSET</span><b id="scope-offset">0.0000</b></div>
-              <div><span>ALIGNMENT</span><b id="scope-align">0%</b></div>
+              <div><span>标记偏差</span><b id="scope-offset">0.0000</b></div>
+              <div><span>对齐进度</span><b id="scope-align">0%</b></div>
             </div>
             <div class="scope-meter"><i id="scope-meter-fill"></i></div>
-            <div class="scope-foot" id="scope-foot">OVERLAP THE MARKERS</div>
+            <div class="scope-foot" id="scope-foot">把菱形移入圆环</div>
           </div>
         </div>
 
@@ -144,8 +150,8 @@
           <div class="start-cn">失真照相馆</div>
           <p class="start-tag">THE WORLD IS NOT WHAT YOU SEE.</p>
           <button id="btn-start" class="btn-primary" type="button">
-            <span class="btn-label">ENTER THE ROOM</span>
-            <span class="btn-sub">headphones recommended</span>
+            <span class="btn-label">进入房间</span>
+            <span class="btn-sub">建议佩戴耳机</span>
           </button>
           <div class="start-note">
             <span class="start-note-line"></span>
@@ -165,7 +171,8 @@
               <li><kbd>1 — 9</kbd><span>choose photograph</span></li>
               <li><kbd>R / WHEEL</kbd><span>rotate / resize photo</span></li>
               <li><kbd>G</kbd><span>place photograph</span></li>
-              <li><kbd>ESC</kbd><span>lower camera / pause</span></li>
+              <li><kbd>Esc</kbd><span>放下相机或暂停</span></li>
+              <li><kbd>H</kbd><span>显示或隐藏目标标记</span></li>
             </ul>
           </div>
           <div class="side-block side-tip">
@@ -188,7 +195,7 @@
           <div class="pause-stats">
             <div><span>EXPOSURES</span><b id="pause-exposures">0</b></div>
             <div><span>TIME IN ROOM</span><b id="pause-time">00:00</b></div>
-            <div><span>OBJECTIVE</span><b id="pause-objective">—</b></div>
+            <div><span>当前目标</span><b id="pause-objective">—</b></div>
           </div>
           <div class="pause-controls">
             <div><kbd>WASD</kbd> move <kbd>MOUSE</kbd> look <kbd>SPACE</kbd> jump</div>
@@ -230,12 +237,12 @@
           <div id="stick-knob" class="stick-knob"></div>
         </div>
         <div class="m-buttons">
-          <button class="m-btn m-btn-small" data-action="jump" type="button">JUMP</button>
-          <button class="m-btn m-btn-cam" data-action="camera" type="button">CAMERA</button>
-          <button class="m-btn m-btn-photo" data-action="shoot" type="button">SHOOT</button>
-          <button class="m-btn m-btn-small" data-action="place" type="button">PLACE</button>
-          <button id="mobile-rotate" class="m-btn m-btn-small" data-action="rotate" type="button" hidden>ROTATE</button>
-          <button class="m-btn m-btn-small" data-action="interact" type="button">USE</button>
+          <button class="m-btn m-btn-small" data-action="jump" type="button">跳跃</button>
+          <button class="m-btn m-btn-cam" data-action="camera" type="button">相机</button>
+          <button class="m-btn m-btn-photo" data-action="shoot" type="button">拍照</button>
+          <button class="m-btn m-btn-small" data-action="place" type="button">放置</button>
+          <button id="mobile-rotate" class="m-btn m-btn-small" data-action="rotate" type="button" hidden>旋转</button>
+          <button class="m-btn m-btn-small" data-action="interact" type="button">交互</button>
         </div>
         <div id="mobile-strip" class="mobile-strip"></div>
       </div>

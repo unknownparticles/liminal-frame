@@ -233,8 +233,13 @@ body {
   top: clamp(78px, 10vw, 122px);
   left: clamp(20px, 3vw, 42px);
   display: flex;
-  gap: 14px;
-  max-width: min(360px, 42vw);
+  gap: 10px;
+  width: min(340px, calc(100vw - 104px));
+  padding: 12px 14px 10px;
+  border: 1px solid rgba(233, 226, 210, 0.21);
+  background: rgba(18, 16, 13, 0.89);
+  font-family: var(--sans);
+  letter-spacing: 0.025em;
   transition: opacity 0.5s ease, transform 0.5s ease;
 }
 
@@ -247,18 +252,18 @@ body {
 
 .objective-label {
   display: block;
-  font-size: 7px;
-  letter-spacing: 0.3em;
+  font-size: 11px;
+  letter-spacing: 0.06em;
   color: var(--accent-soft);
-  margin-bottom: 7px;
+  margin-bottom: 5px;
 }
 
 .objective p {
   margin: 0;
-  font-family: var(--serif);
-  font-size: clamp(13px, 1.25vw, 17px);
+  font-size: clamp(15px, 1.4vw, 19px);
+  font-weight: 600;
   line-height: 1.4;
-  letter-spacing: 0.13em;
+  letter-spacing: 0.035em;
   color: var(--paper);
   text-shadow: 0 1px 14px rgba(0, 0, 0, 0.9);
 }
@@ -266,10 +271,68 @@ body {
 #objective-sub {
   display: block;
   margin-top: 5px;
-  font-size: 8px;
-  letter-spacing: 0.14em;
-  color: var(--paper-faint);
+  font-size: 13px;
+  letter-spacing: 0.025em;
+  color: #ded4c0;
   line-height: 1.6;
+}
+
+.guide-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  margin-top: 6px;
+  padding: 0 5px 0 0;
+  border: 0;
+  background: transparent;
+  color: #f4c9a0;
+  font: 12px var(--sans);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.guide-toggle kbd {
+  padding: 2px 5px;
+  border: 1px solid rgba(244, 201, 160, 0.42);
+}
+
+.guide-toggle.is-touch {
+  min-height: 44px;
+}
+
+.guide-toggle.is-touch kbd {
+  display: none;
+}
+
+.guide-toggle:focus-visible {
+  outline: 2px solid #f4c9a0;
+  outline-offset: 2px;
+}
+
+.guide-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 23;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid #f0c28a;
+  background: rgba(21, 17, 12, 0.91);
+  color: #ffe3b8;
+  white-space: nowrap;
+  font: 12px var(--sans);
+  letter-spacing: 0.035em;
+}
+
+.guide-marker[hidden] {
+  display: none;
+}
+
+.guide-marker span:first-child {
+  color: #ffcb8d;
 }
 
 .reticle {
@@ -354,9 +417,9 @@ body {
 }
 
 .prompt .prompt-text {
-  font-size: 9px;
-  letter-spacing: 0.2em;
-  color: var(--paper-dim);
+  font: 13px var(--sans);
+  letter-spacing: 0.025em;
+  color: var(--paper);
 }
 
 .prompt.is-special {
@@ -640,11 +703,11 @@ body {
   left: 50%;
   bottom: 16px;
   transform: translateX(-50%);
-  font-size: 7px;
-  letter-spacing: 0.28em;
-  color: rgba(255, 240, 214, 0.5);
+  font: 13px var(--sans);
+  letter-spacing: 0.04em;
+  color: #eee0ca;
   white-space: nowrap;
-  background: rgba(10, 9, 7, 0.5);
+  background: rgba(10, 9, 7, 0.82);
   padding: 4px 9px;
   border: 1px solid rgba(255, 240, 214, 0.12);
   transition: color 0.25s ease, border-color 0.25s ease;
@@ -897,8 +960,8 @@ body {
   left: 50%;
   bottom: calc(18vh - 14px);
   transform: translateX(-50%);
-  font-size: 9px;
-  letter-spacing: 0.14em;
+  font: 14px var(--sans);
+  letter-spacing: 0.035em;
   color: #f0e5d2;
   white-space: nowrap;
 }
@@ -1697,8 +1760,8 @@ body {
   background: rgba(12, 11, 9, 0.5);
   color: var(--paper);
   font-family: var(--mono);
-  font-size: 6.5px;
-  letter-spacing: 0.12em;
+  font: 12px var(--sans);
+  letter-spacing: 0.025em;
   backdrop-filter: blur(5px);
   pointer-events: auto;
   touch-action: manipulation;
@@ -1731,7 +1794,7 @@ body {
 .m-btn-small {
   width: 48px;
   height: 48px;
-  font-size: 6px;
+  font-size: 12px;
 }
 
 .m-btn[data-action="place"] { grid-column: 1; grid-row: 2; }
@@ -1865,14 +1928,6 @@ body {
 
   .objective {
     top: 72px;
-  }
-
-  .objective p {
-    font-size: 12px;
-  }
-
-  #objective-sub {
-    font-size: 7px;
   }
 
   .photo-strip {
@@ -2015,6 +2070,21 @@ body {
 .hud.is-cinematic .toast {
   opacity: 0 !important;
   pointer-events: none !important;
+}
+
+.hud.is-viewfinder .guide-toggle,
+.hud.is-scope .guide-toggle,
+.hud.is-cinematic .guide-toggle,
+.hud.is-hidden .guide-toggle {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .objective {
+    max-width: none;
+    padding: 8px 10px 6px;
+  }
 }
 
 .mobile-pause {

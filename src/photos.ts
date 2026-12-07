@@ -16,6 +16,7 @@ export interface PhotoItem {
 
 interface Placement {
   special: boolean;
+  onPortalWall: boolean;
   point: THREE.Vector3;
   normal: THREE.Vector3;
   object: THREE.Object3D;
@@ -511,7 +512,7 @@ export class PhotoSystem {
       this.ghost.scale.set(s, (2.63 / 0.49), 1);
       (this.ghostOutline.material as THREE.LineBasicMaterial).color.set(0xffc98e);
       (this.ghostGlow.material as THREE.MeshBasicMaterial).opacity = 0.34;
-      this.placement = { special: true, point, normal: n, object: hit.object };
+      this.placement = { special: true, onPortalWall, point, normal: n, object: hit.object };
     } else {
       const point = hit.point.clone().addScaledVector(normal, 0.012);
       this.ghost.position.copy(point);
@@ -520,7 +521,7 @@ export class PhotoSystem {
       this.ghost.scale.set(this.sizeScale, this.sizeScale, 1);
       (this.ghostOutline.material as THREE.LineBasicMaterial).color.set(0xf0c69a);
       (this.ghostGlow.material as THREE.MeshBasicMaterial).opacity = 0.14;
-      this.placement = { special: false, point, normal, object: hit.object };
+      this.placement = { special: false, onPortalWall, point, normal, object: hit.object };
     }
     this.ghost.visible = true;
     // gentle float on the surface

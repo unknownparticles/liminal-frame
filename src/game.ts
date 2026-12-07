@@ -105,8 +105,9 @@ export class Game {
   private time = 0;
 
   private stage = 0;
-  private hintAt = 0;
-  private hintCount = 0;
+  private guideEnabled = true;
+  private guidePoint = new THREE.Vector3();
+  private mirrorInFrame = false;
   private exposuresTotal = 0;
 
   private cameraMode = false;
@@ -201,7 +202,7 @@ export class Game {
     this.buildRayTargets();
 
     this.ui.setMode('menu');
-    this.ui.setObjective('WAKE UP.', 'Something in the room is still moving.');
+    this.setStage(0);
     this.ui.renderInventory([], 0, { hasCamera: false, max: 9 });
     this.camera.lookAt(this.menuCamLook);
     this.player.camera.updateProjectionMatrix();
@@ -272,6 +273,7 @@ export class Game {
         this.audio.ui();
       },
       onMobileAction: (a) => this.mobileAction(a),
+      onToggleGuide: () => this.toggleGuide(),
       onStick: (x, y) => this.input.setMobile(x, y),
     };
   }
@@ -339,7 +341,7 @@ export class Game {
     this.state = 'playing';
     this.ui.hideStart();
     this.ui.setMode('explore');
-    this.ui.showTitleCard(3000);
+    this.ui.showTitleCard(1050);
     this.player.teleport(0, 1.15, 2.9, -0.32);
     this.player.pitch = -0.02;
     this.player.setMode('third');
@@ -350,7 +352,7 @@ export class Game {
     this.ui.fade(true, true);
     window.setTimeout(() => this.ui.fade(false), 80);
     if (!this.ui.isTouch) this.input.requestPointerLock();
-    this.setStage(0, 'WAKE UP.', 'Find something that can see.');
+    this.setStage(0);
     this.audio.setMuted(false);
   }
 
@@ -383,55 +385,134 @@ export class Game {
     this.audio.ui();
   }
 
-  private setStage(n: number, title?: string, sub?: string) {
-    if (n < this.stage) return;
-    this.stage = n;
-    const o = this.objectiveFor(n);
-    this.ui.setObjective(title ?? o.title, sub ?? o.sub);
-    this.hintAt = this.elapsed + 30;
-    this.hintCount = 0;
-    if (n === 7) this.level.setExitEnabled(true);
+  private setStage(stage: number) {
+    if (stage < this.stage) return;
+    this.stage = stage;
+    const { title, sub } = this.objectiveFor(stage);
+    this.ui.setObjective(title, sub);
+    if (stage === 7) this.level.setExitEnabled(true);
   }
 
   private objectiveFor(stage: number): { title: string; sub: string } {
+    const touch = this.ui.isTouch;
+    const interact = touch ? '点「交互」' : '按鼠标左键';
     switch (stage) {
       case 0:
-        return { title: 'WAKE UP.', sub: 'Find something that can see.' };
+        return { title: '拿起相机', sub: `走到亮着台灯的书桌前，对准桌上的相机，${interact}。` };
       case 1:
         return {
-          title: 'THE MIRROR IS WRONG.',
-          sub: 'Raise the camera with E. Photograph the corridor that should not be there.',
+          title: '拍下铜框镜子里的走廊',
+          sub: touch ? '点「相机」，对准镜子，看到「发现异常走廊」后点「拍照」。' :
+            '按 E 举起相机，将镜子移到准星中央。看到「发现异常走廊」后再按 E 拍照。',
         };
       case 2:
         return {
-          title: 'PUT THE CORRIDOR WHERE THE EXIT SHOULD BE.',
-          sub: 'The east wall is marked with tape. Aim there, then press G.',
+          title: '把走廊照片贴到标记墙上',
+          sub: touch ? '选中「走廊」照片，对准绿色 EXIT 牌下贴着胶带的墙，点「放置」。' :
+            '选中「走廊」照片，对准绿色 EXIT 牌下贴着胶带的墙，按 G 放置。',
         };
       case 3:
-        return { title: 'WALK INTO THE PHOTOGRAPH.', sub: 'The wall is only wallpaper now.' };
+        return { title: '走进照片打开的通道', sub: '穿过刚打开的墙面。' };
       case 4:
-        return {
-          title: 'FIND THE STAIRS THAT DO NOT MEET.',
-          sub: 'Two landings, one impossible gap. Look for a higher point of view.',
-        };
+        return { title: '走到走廊尽头', sub: '一直往前，进入有两段断开楼梯的大厅。' };
       case 5:
         return {
-          title: 'CHANGE YOUR HEIGHT. CHANGE THE VIEW.',
-          sub: 'The crate is not furniture. Push it to the observation platform and climb.',
+          title: '借木箱跳上观测平台',
+          sub: touch ? '点「交互」抓取和放下木箱。搬到矮平台边，先跳上箱子，再跳上平台。' :
+            '左键抓取和放下木箱。搬到矮平台边，按空格先跳上箱子，再跳上平台。',
         };
       case 6:
-        return {
-          title: 'ALIGN THE TWO LANDINGS.',
-          sub: 'Adjust the parallax sight until the two markers overlap. Then hold still.',
-        };
+        return { title: '用观测镜连接两段楼梯', sub: `站在平台上，对准三脚架${interact}。把菱形移入圆环并保持不动。` };
       case 7:
-        return { title: 'THE IMPOSSIBLE BRIDGE IS REAL.', sub: 'Climb to the red door.' };
+        return { title: '沿楼梯和新桥前往红门', sub: '回到地面，从第一段楼梯上去，过斜桥后继续上楼。' };
       case 8:
-        return { title: 'THE EXIT.', sub: 'Open it.' };
-      case 9:
-        return { title: 'STEP INTO THE WHITE.', sub: '' };
+        return { title: '打开红门', sub: `走近红门，对准门板${interact}。` };
       default:
-        return { title: 'KEEP LOOKING.', sub: '' };
+        return { title: '穿过红门', sub: '往前走进门后的白光。' };
+    }
+  }
+
+  private toggleGuide() {
+    if (this.state !== 'playing') return;
+    this.guideEnabled = !this.guideEnabled;
+    this.ui.setGuideEnabled(this.guideEnabled);
+  }
+
+  private updateGuideMarker() {
+    const show = this.guideEnabled && this.state === 'playing' && !this.sightActive &&
+      !this.portalCinematic && this.capturePending <= 0 && this.developing <= 0 &&
+      (!this.cameraMode || (this.stage === 1 && !this.mirrorInFrame));
+    if (!show) {
+      this.ui.hideGuideMarker();
+      return;
+    }
+
+    const label = this.getGuidePoint(this.guidePoint);
+    this.camera.updateMatrixWorld();
+    const view = this.guidePoint.applyMatrix4(this.camera.matrixWorldInverse);
+    const behind = view.z >= 0;
+    const side = view.x < 0 ? -1 : 1;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    view.applyMatrix4(this.camera.projectionMatrix);
+    const x = behind ? (side < 0 ? 0 : width) : (view.x + 1) * width * 0.5;
+    const y = behind ? height * 0.5 : (1 - view.y) * height * 0.5 - 16;
+    const margin = Math.min(72, width * 0.2);
+    const top = height * 0.31;
+    const bottom = height * 0.70;
+    const arrow = x < margin ? '←' : x > width - margin ? '→' : y < top ? '↑' : y > bottom ? '↓' : '◆';
+    this.ui.setGuideMarker(label, THREE.MathUtils.clamp(x, margin, width - margin),
+      THREE.MathUtils.clamp(y, top, bottom), arrow);
+  }
+
+  private getGuidePoint(point: THREE.Vector3) {
+    const p = this.player.body.position;
+    switch (this.stage) {
+      case 0:
+        point.copy(this.level.cameraPickupBase).y += 0.26;
+        return '相机';
+      case 1:
+        point.copy(this.level.mirrorGlass.position);
+        return '铜框镜子';
+      case 2:
+        point.set(6.36, 1.5, 0.5);
+        return '贴胶带的墙';
+      case 3:
+        point.set(6.7, 1.45, 0.5);
+        return '走廊入口';
+      case 4:
+        point.set(12.5, 1.45, 0.5);
+        return '走廊尽头';
+      case 5: {
+        const crate = this.level.props.find(prop => prop.id === 'crate-0.7')?.body.position;
+        if (this.canUseSight()) {
+          point.copy(this.level.sightPos);
+          return '观测镜';
+        }
+        if (crate && this.grabbed?.id !== 'crate-0.7' && (crate.z < 5.32 || crate.x < 13.1 || crate.x > 17)) {
+          point.set(crate.x, crate.y + 0.55, crate.z);
+          return '木箱';
+        }
+        point.set(14.8, 1.38, 6.26);
+        return '观测平台';
+      }
+      case 6:
+        point.copy(this.level.sightPos);
+        return '观测镜';
+      case 7:
+        if (p.x >= 18.6 && p.z < -0.6 && p.y > 2.7) {
+          point.set(23.1, 5, -1.55);
+          return '第二段楼梯';
+        }
+        if (p.y > 1.9 && p.x > 15) {
+          point.set(18.2, 2.9, -0.05);
+          return '新出现的斜桥';
+        }
+        point.set(13.45, 0.62, 1.4);
+        return '第一段楼梯';
+      default:
+        point.set(24.22, 5.65, -1.55);
+        return this.stage === 8 ? '红门' : '出口';
     }
   }
 
@@ -535,12 +616,14 @@ export class Game {
       if (this.aimTimer <= 0) {
         this.aimTimer = 0.09;
         const isMirror = this.photos.detectMirrorSubject();
-        this.ui.setViewfinderSubject(isMirror ? 'SUBJECT: IMPOSSIBLE CORRIDOR' : 'NO SUBJECT', isMirror);
+        this.mirrorInFrame = isMirror;
+        this.ui.setViewfinderSubject(isMirror ? '发现异常走廊' : this.stage === 1 ? '对准铜框镜子' : '普通取景', isMirror);
         if (isMirror) {
-          this.ui.setViewfinderHint(this.ui.isTouch ? 'TAP SHOOT TO EXPOSE' : 'PRESS E — EXPOSE');
+          this.ui.setViewfinderHint(this.ui.isTouch ? '点「拍照」捕捉走廊' : '按 E 拍下走廊');
           this.ui.setViewfinderCount(this.photos.items.length, 9);
         } else {
-          this.ui.setViewfinderHint('AIM AT SOMETHING IMPOSSIBLE');
+          this.ui.setViewfinderHint(this.stage === 1 ? '把铜框镜子移到准星中央' :
+            this.ui.isTouch ? '点「拍照」' : '按 E 拍照');
         }
       }
     }
@@ -589,7 +672,6 @@ export class Game {
     this.updatePrompts(allowPlacement);
     this.updateStages();
     this.updateDoorTriggers();
-    this.updateHints();
 
     // camera feel
     if (this.shake > 0) {
@@ -610,10 +692,12 @@ export class Game {
     this.ui.updateTime(this.elapsed);
     this.ui.setExposures(this.exposuresTotal);
     if (this.cameraMode) this.ui.setViewfinderCount(this.photos.items.length, 9);
+    this.updateGuideMarker();
     this.checkEndingTrigger();
   }
 
   private handleActions(dt: number) {
+    if (this.input.pressed.has('KeyH')) this.toggleGuide();
     if (this.input.pressed.has('Escape')) {
       if (this.cameraMode) {
         this.exitViewfinder();
@@ -662,7 +746,7 @@ export class Game {
         });
         this.audio.pickup();
       } else if (this.photos.full) {
-        this.ui.toast('THE FILM PACK IS FULL. PLACE A PHOTOGRAPH FIRST.');
+        this.ui.toast('相册已满。先选一张普通照片贴到墙上，再拍下一张。');
       }
       return;
     }
@@ -686,14 +770,9 @@ export class Game {
     this.photos.hasCamera = true;
     this.level.resetCameraPickup();
     this.audio.pickup();
-    this.ui.toast('A POLAROID 600. STILL WARM.', 4200);
+    this.ui.toast('已拿到相机。去拍铜框镜子里的走廊。', 4200);
     this.ui.renderInventory(this.photos.thumbs, this.photos.selected, { hasCamera: true, max: 9 });
     this.setStage(1);
-    this.ui.setObjective(
-      'THE MIRROR IS WRONG.',
-      this.ui.isTouch ? 'Tap Camera, aim at the mirror, then tap Shoot.' :
-        'Press E to raise the camera. Aim at the mirror and press E again.',
-    );
     this.ui.setInteractionHintVisible(true);
     if (!this.ui.isTouch) this.input.requestPointerLock();
   }
@@ -701,21 +780,22 @@ export class Game {
   private enterViewfinder() {
     if (!this.photos.hasCamera) {
       this.audio.error();
-      this.ui.toast('YOU NEED A CAMERA. THE DESK LAMP IS STILL ON.', 3600);
+      this.ui.toast('先拿相机。它就在亮着台灯的书桌上。', 3600);
       return;
     }
     if (this.photos.full) {
       this.audio.error();
-      this.ui.toast('THE FILM PACK IS FULL. PLACE A PHOTOGRAPH FIRST.', 3800);
+      this.ui.toast('相册已满。先选一张普通照片贴到墙上，再拍下一张。', 3800);
       return;
     }
     this.cameraMode = true;
+    this.mirrorInFrame = false;
     this.photos.clearPreview();
     this.player.setMode('first');
     this.ui.showViewfinder(true);
     this.ui.setMode('viewfinder');
-    this.ui.setViewfinderSubject('NO SUBJECT', false);
-    this.ui.setViewfinderHint('AIM AT SOMETHING IMPOSSIBLE');
+    this.ui.setViewfinderSubject('对准铜框镜子', false);
+    this.ui.setViewfinderHint('把铜框镜子移到准星中央');
     this.ui.setViewfinderCount(this.photos.items.length, 9);
     this.player.freeze(false);
     this.audio.ui();
@@ -736,7 +816,7 @@ export class Game {
     if (!this.photos.hasCamera) return;
     if (this.photos.full) {
       this.audio.error();
-      this.ui.toast('THE FILM PACK IS FULL.', 3200);
+      this.ui.toast('相册已满，先放置一张照片。', 3200);
       return;
     }
     if (performance.now() - this.lastShutter < 400) return;
@@ -769,8 +849,8 @@ export class Game {
     this.capturePending = 0.5;
     this.pendingDevelopItem = item;
 
-    this.ui.setViewfinderSubject(isMirror ? 'SUBJECT CAPTURED' : 'EXPOSED', isMirror);
-    this.ui.setViewfinderHint(isMirror ? 'THE CORRIDOR IS IN THE CAMERA' : 'DEVELOPING…');
+    this.ui.setViewfinderSubject(isMirror ? '走廊已拍下' : '已拍照', isMirror);
+    this.ui.setViewfinderHint(isMirror ? '正在冲印走廊照片' : '正在显影…');
     this.audio.print();
   }
 
@@ -778,18 +858,17 @@ export class Game {
     this.player.freeze(true);
     this.developing = 3.0;
     this.developSounded = false;
-    this.ui.showDevelop(item.canvas, item.kind === 'corridor' ? 'THE CORRIDOR' : 'EXPOSURE', 'POLAROID 600 · DO NOT SHAKE');
+    this.ui.showDevelop(item.canvas, item.kind === 'corridor' ? '异常走廊' : '普通照片', '正在显影');
     this.audio.develop();
     this.audio.setMuted(false);
   }
 
   private onDevelopFinished() {
-    this.ui.toast('A PHOTOGRAPH. DO NOT SHAKE.', 3000);
+    this.ui.toast(this.stage === 1 && !this.photos.items.some(photo => photo.kind === 'corridor')
+      ? '这是普通照片。对准铜框镜子，等到出现「发现异常走廊」再拍。' : '照片已显影。', 4200);
     if (this.photos.items.some((p) => p.kind === 'corridor') && this.stage < 2) {
-      this.setStage(2, 'PUT THE CORRIDOR WHERE THE EXIT SHOULD BE.',
-        this.ui.isTouch ? 'Aim at the tape on the east wall, then tap Place.' :
-          'The east wall is marked with tape. Aim there, then press G.');
-      this.ui.toast('THE PHOTOGRAPH IS STILL WARM.', 3400);
+      this.setStage(2);
+      this.ui.toast('走廊照片已选中。对准 EXIT 牌下的胶带墙。', 3400);
     }
   }
 
@@ -802,14 +881,19 @@ export class Game {
     }
     if (!this.photos.items.length) {
       this.audio.error();
-      this.ui.toast('NO PHOTOGRAPHS. RAISE THE CAMERA WITH E.', 3400);
+      this.ui.toast('手里还没有照片。举起相机拍摄铜框镜子。', 3400);
       return;
     }
     if (!this.photos.placement) {
       this.audio.error();
-      this.ui.toast('AIM AT A WALL, FLOOR OR CEILING.', 2800);
+      this.ui.toast('把准星对准墙面、地板或天花板，看到照片预览后再放置。', 2800);
       return;
     }
+    if (this.stage === 2 && this.photos.placement.onPortalWall && this.photos.selectedItem?.kind !== 'corridor') {
+      this.ui.toast('这面墙需要「走廊」照片。请先从相册选中它。');
+      return;
+    }
+    const movedCorridor = this.photos.selectedItem?.kind === 'corridor';
     const result = this.photos.place();
     this.ui.renderInventory(this.photos.thumbs, this.photos.selected, {
       hasCamera: true,
@@ -820,7 +904,9 @@ export class Game {
       this.startPortalCinematic();
     } else if (result === 'placed') {
       this.audio.pickup();
-      this.ui.toast('A LITTLE PIECE OF THE WORLD, STUCK TO THE WALL.', 3200);
+      this.ui.toast(this.stage === 2 && movedCorridor
+        ? '走廊照片贴在了这里。对准照片交互取回，再贴到 EXIT 牌下的胶带墙上。'
+        : '照片已贴好。对准照片交互可取回。', 4100);
     }
   }
 
@@ -828,7 +914,7 @@ export class Game {
     this.portalCinematic = true;
     this.player.freeze(true);
     this.ui.setPrompt(null);
-    this.ui.toast('THE WALL REMEMBERS.', 2600);
+    this.ui.toast('墙面正在打开…', 2600);
     this.audio.ui();
     this.shake = 0.9;
     this.fovBoost = 5;
@@ -840,14 +926,14 @@ export class Game {
     this.shake = 1.1;
     this.fovBoost = 8;
     this.player.freeze(true);
-    this.setStage(3, 'WALK INTO THE PHOTOGRAPH.', 'The wall is only wallpaper now.');
-    this.ui.toast('THE ROOM HAS A NEW DOOR.', 4200);
+    this.setStage(3);
+    this.ui.toast('门开了。走进照片里的走廊。', 4200);
   }
 
   private onPortalComplete() {
     this.portalCinematic = false;
     this.player.freeze(false);
-    this.ui.toast('THE CORRIDOR WAS ALWAYS THERE. YOU JUST PUT IT BACK.', 4600);
+    this.ui.toast('沿走廊往前，看看尽头有什么。', 4600);
     this.photos.placement = null;
     this.ui.setPrompt(null);
   }
@@ -911,19 +997,19 @@ export class Game {
       return;
     }
     if (this.grabbed) {
-      this.ui.setPrompt(this.ui.isTouch ? 'USE' : 'LMB', `DROP ${this.grabbed.name}`, false);
+      this.ui.setPrompt(this.ui.isTouch ? '交互' : '左键', `放下${this.propLabel(this.grabbed)}`, false);
       this.ui.setReticle(true, true);
       return;
     }
     const t = this.aimTarget;
-    const use = this.ui.isTouch ? 'USE' : 'LMB';
+    const use = this.ui.isTouch ? '交互' : '左键';
     if (t.kind === 'photo') {
-      this.ui.setPrompt(use, 'PICK UP PHOTOGRAPH');
+      this.ui.setPrompt(use, '取回照片');
       this.ui.setReticle(true, true);
       return;
     }
     if (t.kind === 'prop' && t.prop) {
-      this.ui.setPrompt(use, `GRAB ${t.prop.name}`, false);
+      this.ui.setPrompt(use, `拿起${this.propLabel(t.prop)}`, false);
       this.ui.setReticle(true, true);
       return;
     }
@@ -936,23 +1022,32 @@ export class Game {
           return;
         }
         if (!this.canUseSight()) {
-          label = 'CLIMB ONTO THE OBSERVATION PLATFORM';
+          label = '先跳上观测平台';
         }
       }
-      this.ui.setPrompt(this.ui.isTouch ? use : t.interactable.key, label, t.interactable.id === 'sight');
+      this.ui.setPrompt(use, label, t.interactable.id === 'sight');
       this.ui.setReticle(true, true);
       return;
     }
     if (allowPlacement && this.photos.placement) {
       const special = this.photos.placement.special;
-      const label = special ? 'PLACE THE CORRIDOR' :
-        this.ui.isTouch ? 'PLACE PHOTOGRAPH · ROTATE TO ADJUST' : 'PLACE PHOTOGRAPH · R ROTATES · WHEEL RESIZES';
-      this.ui.setPrompt(this.ui.isTouch ? 'PLACE' : 'G', label, special);
+      if (this.stage === 2 && this.photos.placement.onPortalWall && !special) {
+        this.ui.setPrompt('相册', '请选中「走廊」照片', true);
+        this.ui.setReticle(true, true);
+        return;
+      }
+      const label = special ? '贴上走廊照片，打开通道' :
+        this.ui.isTouch ? '放置照片，可先旋转' : '放置照片 · R 旋转 · 滚轮缩放';
+      this.ui.setPrompt(this.ui.isTouch ? '放置' : 'G', label, special);
       this.ui.setReticle(true, true);
       return;
     }
     this.ui.setPrompt(null);
     this.ui.setReticle(false, true);
+  }
+
+  private propLabel(prop: Prop) {
+    return prop.id.startsWith('crate-') ? '木箱' : prop.id === 'chair' ? '木椅' : '物体';
   }
 
   private grab(prop: Prop) {
@@ -962,7 +1057,7 @@ export class Game {
     prop.body.wakeUp();
     prop.body.allowSleep = false;
     this.audio.pickup();
-    this.ui.toast(`${prop.name} — LMB TO DROP`, 1400);
+    this.ui.toast(`已拿起${this.propLabel(prop)}，再次交互即可放下。`, 1400);
   }
 
   private releaseGrab() {
@@ -1071,51 +1166,24 @@ export class Game {
 
   private updateStages() {
     const p = this.player.body.position;
-    if (this.stage === 0 && !this.photos.hasCamera) {
-      // camera stage advances on pickup
-    }
     if (this.level.portalOpen && p.x > 7.15 && this.stage < 4) {
-      this.setStage(4, 'FIND THE STAIRS THAT DO NOT MEET.', 'Two landings, one impossible gap. Look for a higher point of view.');
-      this.ui.toast('THE CORRIDOR SMELLS OF OLD CARPET.', 3600);
+      this.setStage(4);
+      this.ui.toast('沿走廊走到底。', 3600);
     }
     if (p.x > 12.75 && this.stage >= 4 && this.stage < 5) {
-      this.setStage(5, 'CHANGE YOUR HEIGHT. CHANGE THE VIEW.', 'The crate is not furniture. Push it to the observation platform and climb.');
-      this.ui.toast('SOMETHING IN HERE IS WAITING TO BE LOOKED AT.', 4200);
+      this.setStage(5);
+      this.ui.toast('右边的矮平台上有一台观测镜。', 4200);
     }
+    if (this.stage === 5 && this.canUseSight()) this.setStage(6);
     if (this.level.bridgeFormed && this.stage < 6) {
-      this.setStage(7, 'THE IMPOSSIBLE BRIDGE IS REAL.', 'Climb to the red door.');
+      this.setStage(7);
     }
     if (this.level.bridgeFormed && p.x > 23.0 && p.y > 4.2) {
       if (this.stage < 7) this.setStage(7);
       if (this.stage < 8) {
-        this.setStage(8, 'THE EXIT.', 'Open it.');
-        this.ui.toast('THE DOOR WAS ALWAYS UP HERE.', 3600);
+        this.setStage(8);
+        this.ui.toast('走近红门，看到开门提示后交互。', 3600);
       }
-    }
-  }
-
-  private updateHints() {
-    if (this.elapsed < this.hintAt || this.hintCount >= 3) return;
-    if (this.portalCinematic || this.developing > 0 || this.cameraMode) {
-      this.hintAt = this.elapsed + 25;
-      return;
-    }
-    const hints: Record<number, string> = {
-      0: 'THE DESK LAMP IS ON. SOMETHING WAS LEFT BESIDE IT.',
-      1: 'PRESS E TO RAISE THE CAMERA. THE MIRROR IS ON THE NORTH WALL.',
-      2: 'THE MARKED WALL IS BESIDE THE EXIT SIGN. AIM AT THE TAPE AND PRESS G.',
-      3: 'THE PHOTOGRAPH MADE A DOOR. WALK EAST.',
-      4: 'THE CORRIDOR ENDS IN A ROOM WITH TWO STAIRCASES THAT REFUSE TO MEET.',
-      5: 'PUSH THE CRATE TO THE OBSERVATION PLATFORM. JUMP ON IT, THEN ONTO THE PLATFORM.',
-      6: 'STAND AT THE TRIPOD ON THE PLATFORM. PRESS LMB TO LOOK THROUGH IT.',
-      7: 'THE BRIDGE CONNECTS THE TWO LANDINGS. CLIMB THE SECOND FLIGHT.',
-      8: 'THE RED DOOR IS OPEN. STEP INTO THE WHITE.',
-    };
-    const h = hints[this.stage];
-    if (h) {
-      this.ui.toast(h, 6200);
-      this.hintCount++;
-      this.hintAt = this.elapsed + 48;
     }
   }
 
@@ -1138,7 +1206,7 @@ export class Game {
     }
     if (!this.canUseSight()) {
       this.audio.error();
-      this.ui.toast('THE SIGHT IS TOO HIGH. FIND SOMETHING TO STAND ON.', 3800);
+      this.ui.toast('把木箱搬到矮平台边，先跳上箱子，再跳上平台。', 3800);
       return;
     }
     this.enterSight();
@@ -1161,9 +1229,10 @@ export class Game {
     this.player.setMode('sight');
     this.ui.setMode('sight');
     this.ui.showScope(true);
+    this.ui.hideGuideMarker();
     this.ui.setPrompt(null);
     this.ui.setScope(1, 0, false);
-    this.ui.setScopeFoot(this.ui.isTouch ? 'DRAG TO OVERLAP THE MARKERS' : 'MOVE THE MOUSE TO OVERLAP THE MARKERS');
+    this.ui.setScopeFoot(this.ui.isTouch ? '拖动视角，把菱形移入圆环' : '缓慢移动鼠标，把菱形移入圆环');
     this.audio.sightStart();
   }
 
@@ -1205,8 +1274,8 @@ export class Game {
     this.ui.setScope(offset, this.sightAlign, aligned && this.sightAlign > 0.99);
     this.ui.setScopeMarkers(a, b);
     if (!this.sightLocked) {
-      this.ui.setScopeFoot(aligned ? 'HOLD THIS VIEW' :
-        this.ui.isTouch ? 'DRAG TO OVERLAP THE MARKERS' : 'MOVE THE MOUSE TO OVERLAP THE MARKERS');
+      this.ui.setScopeFoot(aligned ? '保持不动，等待进度到 100%' :
+        this.ui.isTouch ? '拖动视角，把菱形移入圆环' : '缓慢移动鼠标，把菱形移入圆环');
     }
 
     if (this.sightAlign >= 1 && !this.sightLocked) {
@@ -1215,10 +1284,10 @@ export class Game {
       this.audio.bridge();
       this.audio.alignTick(1);
       this.ui.setScopeFramed(true);
-      this.ui.setScopeFoot('THE ROOM AGREES. THE BRIDGE EXISTS.');
+      this.ui.setScopeFoot('对齐完成，桥已出现');
       this.shake = 0.7;
-      this.setStage(7, 'THE IMPOSSIBLE BRIDGE IS REAL.', 'Climb to the red door.');
-      this.ui.toast('TWO STAIRCASES. ONE LANDING. THE BRIDGE REMEMBERS.', 5200);
+      this.setStage(7);
+      this.ui.toast('走上第一段楼梯，穿过新出现的桥。', 5200);
       this.sightExit = 2.1;
     }
 
@@ -1251,8 +1320,8 @@ export class Game {
     if (this.level.exitOpened) return;
     this.level.openExit();
     this.audio.door();
-    this.setStage(9, 'STEP INTO THE WHITE.', 'The room is done with you.');
-    this.ui.toast('THE EXIT IS WHITE. IT HAS NO DEPTH.', 4600);
+    this.setStage(9);
+    this.ui.toast('红门打开了。走进门后的白光。', 4600);
     const exit = this.level.getInteractable('exit');
     if (exit) exit.enabled = false;
   }
