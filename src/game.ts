@@ -971,17 +971,18 @@ export class Game {
     // keep the held object out of walls
     const from = new CANNON.Vec3(eye.x, eye.y, eye.z);
     const to = new CANNON.Vec3(target.x, target.y, target.z);
-    const res = new CANNON.RaycastResult();
-    this.level.world.raycastClosest(
+    let obstacleDistance = Infinity;
+    this.level.world.raycastAll(
       from,
       to,
       { collisionFilterMask: 1, skipBackfaces: true },
-      res,
+      (hit) => {
+        if (hit.body === prop.body || hit.distance >= obstacleDistance) return;
+        obstacleDistance = hit.distance;
+        const point = hit.hitPointWorld;
+        target.set(point.x, point.y, point.z).addScaledVector(fwd, -0.16);
+      },
     );
-    if (res.hasHit) {
-      const p = res.hitPointWorld;
-      target.set(p.x, p.y, p.z).addScaledVector(fwd, -0.16);
-    }
     const dx = target.x - prop.body.position.x;
     const dy = target.y - prop.body.position.y;
     const dz = target.z - prop.body.position.z;
