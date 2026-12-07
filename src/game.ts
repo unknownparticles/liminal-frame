@@ -958,6 +958,7 @@ export class Game {
   private grab(prop: Prop) {
     if (!prop.grabbable) return;
     this.grabbed = prop;
+    this.player.carrying = true;
     prop.body.wakeUp();
     prop.body.allowSleep = false;
     this.audio.pickup();
@@ -968,6 +969,7 @@ export class Game {
     if (!this.grabbed) return;
     this.grabbed.body.allowSleep = true;
     this.grabbed = null;
+    this.player.carrying = false;
     this.audio.ui();
   }
 
