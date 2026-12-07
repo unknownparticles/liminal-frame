@@ -889,11 +889,8 @@ export class Game {
       this.ui.toast('把准星对准墙面、地板或天花板，看到照片预览后再放置。', 2800);
       return;
     }
-    if (this.stage === 2 && this.photos.placement.onPortalWall && this.photos.selectedItem?.kind !== 'corridor') {
-      this.ui.toast('这面墙需要「走廊」照片。请先从相册选中它。');
-      return;
-    }
     const movedCorridor = this.photos.selectedItem?.kind === 'corridor';
+    const placedPlainOnPortalWall = this.stage === 2 && this.photos.placement.onPortalWall && !movedCorridor;
     const result = this.photos.place();
     this.ui.renderInventory(this.photos.thumbs, this.photos.selected, {
       hasCamera: true,
@@ -904,9 +901,9 @@ export class Game {
       this.startPortalCinematic();
     } else if (result === 'placed') {
       this.audio.pickup();
-      this.ui.toast(this.stage === 2 && movedCorridor
-        ? '走廊照片贴在了这里。对准照片交互取回，再贴到 EXIT 牌下的胶带墙上。'
-        : '照片已贴好。对准照片交互可取回。', 4100);
+      this.ui.toast(placedPlainOnPortalWall ? '普通照片已贴好。选中「走廊」照片才能打开通道。' :
+        this.stage === 2 && movedCorridor ? '走廊照片贴在了这里。对准照片交互取回，再贴到 EXIT 牌下的胶带墙上。' :
+          '照片已贴好。对准照片交互可取回。', 4100);
     }
   }
 
@@ -1003,6 +1000,11 @@ export class Game {
     }
     const t = this.aimTarget;
     const use = this.ui.isTouch ? '交互' : '左键';
+    if (allowPlacement && this.photos.placement?.special) {
+      this.ui.setPrompt(this.ui.isTouch ? '放置' : 'G', '贴上走廊照片，打开通道', true);
+      this.ui.setReticle(true, true);
+      return;
+    }
     if (t.kind === 'photo') {
       this.ui.setPrompt(use, '取回照片');
       this.ui.setReticle(true, true);
@@ -1030,15 +1032,13 @@ export class Game {
       return;
     }
     if (allowPlacement && this.photos.placement) {
-      const special = this.photos.placement.special;
-      if (this.stage === 2 && this.photos.placement.onPortalWall && !special) {
+      if (this.stage === 2 && this.photos.placement.onPortalWall) {
         this.ui.setPrompt('相册', '请选中「走廊」照片', true);
         this.ui.setReticle(true, true);
         return;
       }
-      const label = special ? '贴上走廊照片，打开通道' :
-        this.ui.isTouch ? '放置照片，可先旋转' : '放置照片 · R 旋转 · 滚轮缩放';
-      this.ui.setPrompt(this.ui.isTouch ? '放置' : 'G', label, special);
+      const label = this.ui.isTouch ? '放置照片，可先旋转' : '放置照片 · R 旋转 · 滚轮缩放';
+      this.ui.setPrompt(this.ui.isTouch ? '放置' : 'G', label);
       this.ui.setReticle(true, true);
       return;
     }
