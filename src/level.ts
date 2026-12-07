@@ -113,10 +113,11 @@ export class Level {
       new CANNON.ContactMaterial(this.matProp, this.matProp, { friction: 0.5, restitution: 0.02 }),
     );
     this.world.addContactMaterial(
-      new CANNON.ContactMaterial(this.matPlayer, this.matStatic, { friction: 0.1, restitution: 0 }),
+      // The player controller already accelerates and brakes horizontal motion.
+      new CANNON.ContactMaterial(this.matPlayer, this.matStatic, { friction: 0, restitution: 0 }),
     );
     this.world.addContactMaterial(
-      new CANNON.ContactMaterial(this.matPlayer, this.matProp, { friction: 0.25, restitution: 0 }),
+      new CANNON.ContactMaterial(this.matPlayer, this.matProp, { friction: 0, restitution: 0 }),
     );
 
     this.scene.background = new THREE.Color(0x0c0b0a);
