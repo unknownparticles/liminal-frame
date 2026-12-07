@@ -4,7 +4,6 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Level, type Prop } from './level';
 import { Player } from './player';
 import { PhotoSystem, type PhotoItem } from './photos';
@@ -50,7 +49,7 @@ const FilmShader = {
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - off).b;
 
-      // gentle film contrast, kept linear for OutputPass
+      // Grade the linear scene before tone mapping and output conversion.
       col = pow(max(col, 0.0), vec3(0.965));
       col *= vec3(1.008, 1.0, 0.992);
 
@@ -61,6 +60,8 @@ const FilmShader = {
       col += grain * uGrain;
 
       gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }
   `,
 };
@@ -95,6 +96,10 @@ export class Game {
   private state: GameState = 'menu';
   private started = false;
   private lastFrame = performance.now();
+  private pixelBudget = this.ui.isTouch ? 600_000 : 800_000;
+  private frameSamples = 0;
+  private slowFrames = 0;
+  private redraw = true;
   private elapsed = 0;
   private menuTime = 0;
   private time = 0;
@@ -152,13 +157,11 @@ export class Game {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: false,
       alpha: false,
       powerPreference: 'high-performance',
       stencil: false,
     });
-    this.renderer.setPixelRatio(this.renderPixelRatio());
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.92;
@@ -190,7 +193,7 @@ export class Game {
     this.composer.addPass(this.bloom);
     this.grade = new ShaderPass(FilmShader);
     this.composer.addPass(this.grade);
-    this.composer.addPass(new OutputPass());
+    this.resizeRenderer();
 
     this.wireUI();
     this.wireInput();
@@ -439,8 +442,14 @@ export class Game {
   private animate = () => {
     requestAnimationFrame(this.animate);
     const now = performance.now();
-    const raw = Math.min((now - this.lastFrame) / 1000, 0.05);
+    const frameTime = now - this.lastFrame;
     this.lastFrame = now;
+    if (document.hidden || (this.state === 'paused' && !this.redraw)) {
+      this.input.endFrame();
+      return;
+    }
+    if (this.state === 'playing') this.adjustRenderBudget(frameTime);
+    const raw = Math.min(frameTime / 1000, 0.05);
     this.time += raw;
     if (this.grade) this.grade.uniforms.uTime.value = this.time;
 
@@ -456,6 +465,7 @@ export class Game {
     }
 
     this.composer.render();
+    this.redraw = false;
     this.input.endFrame();
   };
 
@@ -1412,15 +1422,33 @@ export class Game {
     const h = window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    const dpr = this.renderPixelRatio();
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(w, h);
+    this.resizeRenderer();
   }
 
-  private renderPixelRatio() {
-    return Math.min(window.devicePixelRatio || 1, this.ui.isTouch ? 1.25 : 1.8);
+  private resizeRenderer() {
+    const { innerWidth, innerHeight, devicePixelRatio } = window;
+    const ratio = Math.min(devicePixelRatio || 1, this.ui.isTouch ? 1 : 1.25);
+    const scale = Math.min(ratio, Math.sqrt(this.pixelBudget / (innerWidth * innerHeight)));
+    const width = Math.max(1, Math.floor(innerWidth * scale));
+    const height = Math.max(1, Math.floor(innerHeight * scale));
+    this.renderer.setSize(width, height, false);
+    this.composer.setSize(width, height);
+    // The bloom pass downsamples this resolution again before blurring.
+    this.bloom.setSize(Math.max(2, width * 0.6), Math.max(2, height * 0.6));
+    this.redraw = true;
+  }
+
+  private adjustRenderBudget(frameTime: number) {
+    if (this.pixelBudget <= 360_000 || frameTime > 500) return;
+    this.frameSamples++;
+    if (frameTime > 23) this.slowFrames++;
+    if (this.frameSamples < 45) return;
+    if (this.slowFrames >= 17) {
+      this.pixelBudget = Math.max(360_000, Math.floor(this.pixelBudget * 0.76));
+      this.resizeRenderer();
+    }
+    this.frameSamples = 0;
+    this.slowFrames = 0;
   }
 
   /* expose a small debug API for automated verification */

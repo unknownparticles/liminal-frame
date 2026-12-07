@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createMaterials, boxGeo, planeGeo, setShadow, type Materials } from './materials';
 import { chalkTexture, dotTexture } from './textures';
 
@@ -90,6 +91,7 @@ export class Level {
   loopDoor2Open = false;
 
   private doors: DoorAnim[] = [];
+  private staticBoxes: THREE.Mesh<THREE.BoxGeometry, THREE.Material>[] = [];
   private exitDoorBacking!: THREE.Mesh;
   private flickerLights: { light: THREE.Light; base: number; seed: number }[] = [];
   private animatedProps: { mesh: THREE.Group; base: THREE.Vector3; phase: number; amp: number }[] = [];
@@ -142,6 +144,7 @@ export class Level {
     this.buildProps();
     this.buildAtmosphere();
     this.buildLights();
+    this.batchStaticBoxes();
   }
 
   /* ---------------------------- helpers ---------------------------- */
@@ -173,6 +176,7 @@ export class Level {
       placeable?: boolean;
       group?: THREE.Group;
       name?: string;
+      movable?: boolean;
     } = {},
   ) {
     const mesh = new THREE.Mesh(boxGeo(w, h, d, opts.tile ?? 2.2), material);
@@ -182,6 +186,7 @@ export class Level {
     mesh.receiveShadow = opts.receive ?? true;
     if (opts.name) mesh.name = opts.name;
     (opts.group ?? this.group).add(mesh);
+    if (!opts.movable && !material.transparent) this.staticBoxes.push(mesh);
     if (opts.collider !== false) {
       this.staticBody(new CANNON.Box(V(w / 2, h / 2, d / 2)), x, y, z, opts.rotY ?? 0);
     }
@@ -189,6 +194,34 @@ export class Level {
       this.placeableMeshes.push(mesh);
     }
     return mesh;
+  }
+
+  private batchStaticBoxes() {
+    this.group.updateMatrixWorld(true);
+    const batches = new Map<string, typeof this.staticBoxes>();
+    for (const mesh of this.staticBoxes) {
+      const { elements } = mesh.matrixWorld;
+      const cell = Math.floor((elements[12] + 7) / 8);
+      const key = `${cell}/${mesh.material.id}/${mesh.castShadow}/${mesh.receiveShadow}`;
+      const batch = batches.get(key);
+      if (batch) batch.push(mesh);
+      else batches.set(key, [mesh]);
+    }
+    for (const meshes of batches.values()) {
+      if (meshes.length < 2) continue;
+      const parts = meshes.map(mesh => mesh.geometry.clone().applyMatrix4(mesh.matrixWorld));
+      const geometry = mergeGeometries(parts);
+      for (const part of parts) part.dispose();
+      if (!geometry) continue;
+      const first = meshes[0];
+      const merged = new THREE.Mesh(geometry, first.material);
+      merged.castShadow = first.castShadow;
+      merged.receiveShadow = first.receiveShadow;
+      this.group.add(merged);
+      // Keep the original surfaces as raycast targets for interaction and photographs.
+      for (const mesh of meshes) mesh.visible = false;
+    }
+    this.staticBoxes.length = 0;
   }
 
   private addColliderOnly(w: number, h: number, d: number, x: number, y: number, z: number) {
@@ -961,6 +994,7 @@ export class Level {
 
   private buildPortalWall() {
     const m = this.mats;
+    const wallpaperStrip = m.wall.clone();
     const strips = 12;
     const totalZ = 2.4;
     const height = 2.9;
@@ -970,7 +1004,7 @@ export class Level {
     for (let i = 0; i < strips; i++) {
       const z = -0.7 + stripW * (i + 0.5);
       const geo = boxGeo(0.05, height, stripW, 2.2);
-      const mesh = new THREE.Mesh(geo, m.wall);
+      const mesh = new THREE.Mesh(geo, wallpaperStrip);
       mesh.position.set(x, centerY, z);
       mesh.castShadow = false;
       mesh.receiveShadow = true;
@@ -1640,6 +1674,7 @@ export class Level {
     this.exitDoorBacking = this.addBox(0.1, 2.15, 1.5, x + 0.08, y + 1.075, z, m.ceiling, {
       collider: false,
       placeable: false,
+      movable: true,
       tile: 1,
     });
     // door frame
@@ -1705,12 +1740,14 @@ export class Level {
     const left = this.addBox(3.4, 2.95, 0.18, 26.1, 6.125, -3.45, whiteMat, {
       tile: 2,
       collider: false,
+      movable: true,
       group: voidG,
     });
     this.addColliderOnly(3.4, 2.95, 0.18, 26.1, 6.125, -3.45);
     const right = this.addBox(3.4, 2.95, 0.18, 26.1, 6.125, 0.35, whiteMat, {
       tile: 2,
       collider: false,
+      movable: true,
       group: voidG,
     });
     this.addColliderOnly(3.4, 2.95, 0.18, 26.1, 6.125, 0.35);
@@ -1725,6 +1762,7 @@ export class Level {
     const ceiling = this.addBox(3.4, 0.18, 3.8, 26.1, 7.55, -1.55, whiteMat, {
       tile: 2,
       collider: false,
+      movable: true,
       group: voidG,
     });
     this.addColliderOnly(3.4, 0.18, 3.8, 26.1, 7.55, -1.55);
