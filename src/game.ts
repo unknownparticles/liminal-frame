@@ -156,7 +156,7 @@ export class Game {
       powerPreference: 'high-performance',
       stencil: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+    this.renderer.setPixelRatio(this.renderPixelRatio());
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -214,7 +214,7 @@ export class Game {
 
     this.lastFrame = performance.now();
     this.animate();
-    this.exposeDebug();
+    if (import.meta.env.DEV) this.exposeDebug();
   }
 
   /* ------------------------------------------------------------------ */
@@ -345,7 +345,7 @@ export class Game {
     this.camera.updateProjectionMatrix();
     this.ui.fade(true, true);
     window.setTimeout(() => this.ui.fade(false), 80);
-    this.input.requestPointerLock();
+    if (!this.ui.isTouch) this.input.requestPointerLock();
     this.setStage(0, 'WAKE UP.', 'Find something that can see.');
     this.audio.setMuted(false);
   }
@@ -374,7 +374,7 @@ export class Game {
     this.ui.hidePause();
     this.ui.setMode('explore');
     this.player.freeze(false);
-    this.input.requestPointerLock();
+    if (!this.ui.isTouch) this.input.requestPointerLock();
     this.audio.setMuted(false);
     this.audio.ui();
   }
@@ -526,7 +526,7 @@ export class Game {
         const isMirror = this.photos.detectMirrorSubject();
         this.ui.setViewfinderSubject(isMirror ? 'SUBJECT: IMPOSSIBLE CORRIDOR' : 'NO SUBJECT', isMirror);
         if (isMirror) {
-          this.ui.setViewfinderHint('PRESS E — EXPOSE');
+          this.ui.setViewfinderHint(this.ui.isTouch ? 'TAP SHOOT TO EXPOSE' : 'PRESS E — EXPOSE');
           this.ui.setViewfinderCount(this.photos.items.length, 9);
         } else {
           this.ui.setViewfinderHint('AIM AT SOMETHING IMPOSSIBLE');
@@ -680,10 +680,11 @@ export class Game {
     this.setStage(1);
     this.ui.setObjective(
       'THE MIRROR IS WRONG.',
-      'Press E to raise the camera. Aim at the mirror and press E again.',
+      this.ui.isTouch ? 'Tap Camera, aim at the mirror, then tap Shoot.' :
+        'Press E to raise the camera. Aim at the mirror and press E again.',
     );
     this.ui.setInteractionHintVisible(true);
-    this.input.requestPointerLock();
+    if (!this.ui.isTouch) this.input.requestPointerLock();
   }
 
   private enterViewfinder() {
@@ -774,7 +775,9 @@ export class Game {
   private onDevelopFinished() {
     this.ui.toast('A PHOTOGRAPH. DO NOT SHAKE.', 3000);
     if (this.photos.items.some((p) => p.kind === 'corridor') && this.stage < 2) {
-      this.setStage(2, 'PUT THE CORRIDOR WHERE THE EXIT SHOULD BE.', 'The east wall is marked with tape. Aim there, then press G.');
+      this.setStage(2, 'PUT THE CORRIDOR WHERE THE EXIT SHOULD BE.',
+        this.ui.isTouch ? 'Aim at the tape on the east wall, then tap Place.' :
+          'The east wall is marked with tape. Aim there, then press G.');
       this.ui.toast('THE PHOTOGRAPH IS STILL WARM.', 3400);
     }
   }
@@ -897,7 +900,7 @@ export class Game {
       return;
     }
     if (this.grabbed) {
-      this.ui.setPrompt('LMB', `DROP ${this.grabbed.name}`, false);
+      this.ui.setPrompt(this.ui.isTouch ? 'USE' : 'LMB', `DROP ${this.grabbed.name}`, false);
       this.ui.setReticle(true, true);
       return;
     }
@@ -1373,6 +1376,7 @@ export class Game {
       if (a === 'pause') this.exitSight();
       return;
     }
+    if (a !== 'pause' && (this.developing > 0 || this.capturePending > 0 || this.portalCinematic || this.loopTeleporting)) return;
     switch (a) {
       case 'jump':
         this.input.setMobileJump(true);
@@ -1394,8 +1398,7 @@ export class Game {
         }
         break;
       case 'interact':
-        if (this.cameraMode) this.capturePhoto();
-        else this.onPrimary();
+        if (!this.cameraMode) this.onPrimary();
         break;
       case 'pause':
         this.pause();
@@ -1408,12 +1411,15 @@ export class Game {
     const h = window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.8);
+    const dpr = this.renderPixelRatio();
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
-    this.bloom.setSize(w, h);
+  }
+
+  private renderPixelRatio() {
+    return Math.min(window.devicePixelRatio || 1, this.ui.isTouch ? 1.25 : 1.8);
   }
 
   /* expose a small debug API for automated verification */

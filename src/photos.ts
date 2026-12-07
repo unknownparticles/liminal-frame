@@ -457,9 +457,11 @@ export class PhotoSystem {
     }
 
     const cam = this.player.camera;
+    const portrait = cam.aspect < 0.9;
     this.placement = null;
     this.heldPhoto.visible = true;
-    this.heldPhoto.position.set(cam.aspect * 0.28, -0.27, -0.78);
+    this.heldPhoto.position.set(cam.aspect * (portrait ? 0.21 : 0.28), portrait ? -0.19 : -0.27, -0.78);
+    this.heldPhoto.scale.setScalar(portrait ? 0.6 : 1);
     this.heldPhoto.rotation.set(-0.05, -0.13, this.rotation - 0.1);
     const origin = new THREE.Vector3();
     const dir = new THREE.Vector3();

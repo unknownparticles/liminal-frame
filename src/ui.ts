@@ -210,11 +210,13 @@ export class UI {
     this.pauseObjective.textContent = opts.objective;
     this.pauseScreen.classList.remove('is-hidden');
     this.hud.classList.add('is-hidden');
+    this.mobile.classList.add('is-hidden');
   }
 
   hidePause() {
     this.pauseScreen.classList.add('is-hidden');
     this.hud.classList.remove('is-hidden');
+    if (this.isTouch) this.mobile.classList.remove('is-hidden');
   }
 
   showEnding(opts: { time: string; exposures: number; placed: number }) {

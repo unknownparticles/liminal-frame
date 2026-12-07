@@ -1737,14 +1737,15 @@ body {
 .m-btn[data-action="place"] { grid-column: 1; grid-row: 2; }
 .m-btn[data-action="rotate"] { grid-column: 2; grid-row: 2; }
 .mobile.is-viewfinding .m-btn[data-action="rotate"],
-.mobile.is-viewfinding .m-btn[data-action="place"] { display: none; }
+.mobile.is-viewfinding .m-btn[data-action="place"],
+.mobile.is-viewfinding .m-btn[data-action="interact"] { display: none; }
 .m-btn[data-action="jump"] { position: absolute; right: 150px; bottom: 4px; width: 52px; height: 52px; }
 .m-btn[data-action="interact"] { position: absolute; right: 20px; bottom: 210px; width: 52px; height: 52px; }
 
 .mobile-strip {
   position: absolute;
   left: 50%;
-  bottom: 14px;
+  bottom: max(14px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   display: flex;
   gap: 6px;
@@ -1937,6 +1938,17 @@ body {
   }
 }
 
+@media (hover: none) and (pointer: coarse) and (orientation: portrait) {
+  .prompt {
+    bottom: 31%;
+    max-width: min(84vw, 360px);
+  }
+
+  .prompt .prompt-text {
+    color: var(--paper);
+  }
+}
+
 @media (max-height: 620px) and (orientation: landscape) {
   .start-main {
     padding: 1vh 0;
@@ -2009,8 +2021,8 @@ body {
   position: absolute;
   right: 18px;
   top: 82px;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: 1px solid rgba(233, 226, 210, 0.24);
   background: rgba(12, 11, 9, 0.42);
@@ -2025,10 +2037,4 @@ body {
 
 .mobile-pause:active {
   background: rgba(233, 226, 210, 0.16);
-}
-
-@media (min-width: 981px) {
-  .mobile-pause {
-    display: none;
-  }
 }
