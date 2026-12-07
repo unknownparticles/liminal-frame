@@ -1553,7 +1553,8 @@ export class Level {
     // sight tube pointing at the stairs
     const dir = new THREE.Vector3().subVectors(this.sightTarget, this.sightPos);
     g.rotation.y = Math.atan2(dir.x, dir.z) + Math.PI;
-    g.position.set(this.sightAnchor.x, platTop, this.sightAnchor.z);
+    this.sightAnchor.y = platTop;
+    g.position.copy(this.sightAnchor);
     this.group.add(g);
     this.sightGroup = g;
 

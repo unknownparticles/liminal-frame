@@ -124,6 +124,10 @@ export class Game {
   private sightLocked = false;
   private sightExit = 0;
   private sightTick = 0;
+  private sightOffset = new THREE.Vector2();
+  private sightRight = new THREE.Vector3();
+  private sightNearMark = new THREE.Vector3();
+  private sightFarMark = new THREE.Vector3();
 
   private shake = 0;
   private fovBoost = 0;
@@ -273,7 +277,9 @@ export class Game {
     };
     this.input.onPointerLockChange = (locked) => {
       if (locked || this.state !== 'playing') return;
-      if (this.cameraMode) {
+      if (this.sightActive) {
+        this.exitSight();
+      } else if (this.cameraMode) {
         this.exitViewfinder();
       } else if (!this.loopTeleporting && !this.portalCinematic && this.developing <= 0) {
         this.pause();
@@ -345,6 +351,7 @@ export class Game {
 
   private pause() {
     if (this.state !== 'playing') return;
+    if (this.sightActive) this.exitSight();
     if (this.cameraMode) this.exitViewfinder();
     if (this.grabbed) this.releaseGrab();
     this.state = 'paused';
@@ -409,7 +416,7 @@ export class Game {
       case 6:
         return {
           title: 'ALIGN THE TWO LANDINGS.',
-          sub: 'Stand at the parallax sight on the platform. Look through it. Hold still.',
+          sub: 'Adjust the parallax sight until the two markers overlap. Then hold still.',
         };
       case 7:
         return { title: 'THE IMPOSSIBLE BRIDGE IS REAL.', sub: 'Climb to the red door.' };
@@ -893,8 +900,8 @@ export class Game {
           this.ui.setReticle(false, true);
           return;
         }
-        if (this.player.body.position.y < 0.95) {
-          label = 'THE SIGHT IS TOO HIGH';
+        if (!this.canUseSight()) {
+          label = 'CLIMB ONTO THE OBSERVATION PLATFORM';
         }
       }
       this.ui.setPrompt(t.interactable.key, label, t.interactable.id === 'sight');
@@ -1070,12 +1077,20 @@ export class Game {
   /*  sight                                                             */
   /* ------------------------------------------------------------------ */
 
+  private canUseSight() {
+    const feet = this.player.feet;
+    const anchor = this.level.sightAnchor;
+    return this.player.grounded && feet.y >= anchor.y - 0.08 &&
+      feet.z >= anchor.z - 0.65 &&
+      Math.hypot(feet.x - anchor.x, feet.z - anchor.z) < 1.5;
+  }
+
   private trySight() {
     if (this.level.bridgeFormed) {
       this.ui.toast('THE ROOM HAS ALREADY AGREED.', 2400);
       return;
     }
-    if (this.player.body.position.y < 0.95) {
+    if (!this.canUseSight()) {
       this.audio.error();
       this.ui.toast('THE SIGHT IS TOO HIGH. FIND SOMETHING TO STAND ON.', 3800);
       return;
@@ -1085,43 +1100,51 @@ export class Game {
 
   private enterSight() {
     if (this.sightActive) return;
+    this.setStage(6);
     this.sightActive = true;
     this.sightAlign = 0;
     this.sightT = 0;
     this.sightTick = 0;
     this.sightLocked = false;
     this.sightExit = 0;
+    this.sightOffset.set(-0.34, 0.12);
+    this.sightRight.subVectors(this.level.sightTarget, this.level.sightPos)
+      .cross(THREE.Object3D.DEFAULT_UP).normalize();
     this.player.freeze(true);
     this.player.setMode('sight');
     this.ui.setMode('sight');
     this.ui.showScope(true);
     this.ui.setPrompt(null);
     this.ui.setScope(1, 0, false);
-    this.ui.setScopeFoot('HOLD THE VIEW. LET THE ROOM NOTICE.');
+    this.ui.setScopeFoot(this.ui.isTouch ? 'DRAG TO OVERLAP THE MARKERS' : 'MOVE THE MOUSE TO OVERLAP THE MARKERS');
     this.audio.sightStart();
-    this.ui.toast('THE TWO LANDINGS ARE THE SAME LANDING FROM HERE.', 4600);
   }
 
   private updateSight(dt: number) {
     this.sightT += dt;
     const cam = this.camera;
-    this.level.sightPos && cam.position.copy(this.level.sightPos);
+    if (!this.sightLocked) {
+      const x = this.input.lookX * 0.003 + this.input.right * dt * 0.38;
+      const y = -this.input.lookY * 0.003 + this.input.forward * dt * 0.28;
+      this.sightOffset.x = THREE.MathUtils.clamp(this.sightOffset.x + x, -0.6, 0.6);
+      this.sightOffset.y = THREE.MathUtils.clamp(this.sightOffset.y + y, -0.3, 0.3);
+    }
+    cam.position.copy(this.level.sightPos).addScaledVector(this.sightRight, this.sightOffset.x);
+    cam.position.y += this.sightOffset.y;
     const fov = THREE.MathUtils.lerp(38, 31, clamp01(this.sightT / 1.2));
     cam.fov = fov;
     cam.lookAt(this.level.sightTarget);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
 
-    // genuine screen-space parallax test: the two marker tips should coincide
-    const a = this.level.markerTips[0]?.position.clone().add(new THREE.Vector3(0, 0.05, 0));
-    const b = this.level.markerTips[1]?.position.clone().add(new THREE.Vector3(0, 0.05, 0));
-    let offset = 1;
-    if (a && b) {
-      a.project(cam);
-      b.project(cam);
-      offset = Math.hypot(a.x - b.x, a.y - b.y);
-    }
-    const aligned = offset < 0.02;
+    this.level.markerTips[0].getWorldPosition(this.sightNearMark);
+    this.level.markerTips[1].getWorldPosition(this.sightFarMark);
+    this.sightNearMark.project(cam);
+    this.sightFarMark.project(cam);
+    const a = this.sightNearMark;
+    const b = this.sightFarMark;
+    const offset = Math.hypot((a.x - b.x) * cam.aspect, a.y - b.y);
+    const aligned = offset < 0.025;
     if (aligned) {
       this.sightAlign = Math.min(1, this.sightAlign + dt / 2.25);
     } else {
@@ -1133,6 +1156,11 @@ export class Game {
       this.audio.alignTick(this.sightAlign);
     }
     this.ui.setScope(offset, this.sightAlign, aligned && this.sightAlign > 0.99);
+    this.ui.setScopeMarkers(a, b);
+    if (!this.sightLocked) {
+      this.ui.setScopeFoot(aligned ? 'HOLD THIS VIEW' :
+        this.ui.isTouch ? 'DRAG TO OVERLAP THE MARKERS' : 'MOVE THE MOUSE TO OVERLAP THE MARKERS');
+    }
 
     if (this.sightAlign >= 1 && !this.sightLocked) {
       this.sightLocked = true;
@@ -1153,11 +1181,6 @@ export class Game {
     }
 
     if (this.input.pressed.has('Escape')) this.exitSight();
-    if (this.input.clicked && !this.sightLocked && this.sightAlign < 0.9) {
-      this.ui.toast('HOLD THE VIEW. THE LANDINGS ARE ALMOST ONE.', 2400);
-    }
-    // cancel input leaking into the player
-    this.input.pressed.delete('Space');
   }
 
   private exitSight() {
@@ -1169,7 +1192,6 @@ export class Game {
     this.ui.setMode('explore');
     this.camera.fov = 55;
     this.camera.updateProjectionMatrix();
-    this.ui.setObjective('THE IMPOSSIBLE BRIDGE IS REAL.', 'Climb the stairs. The red door is above you.');
     this.audio.ui();
   }
 
@@ -1315,7 +1337,11 @@ export class Game {
       if (a === 'interact') this.startGame();
       return;
     }
-    if (this.state === 'paused') return;
+    if (this.state !== 'playing') return;
+    if (this.sightActive) {
+      if (a === 'pause') this.exitSight();
+      return;
+    }
     switch (a) {
       case 'jump':
         this.input.setMobileJump(true);
@@ -1332,9 +1358,7 @@ export class Game {
         break;
       case 'interact':
         if (this.cameraMode) this.capturePhoto();
-        else if (this.sightActive) {
-          if (this.sightLocked) this.exitSight();
-        } else this.onPrimary();
+        else this.onPrimary();
         break;
       case 'pause':
         this.pause();

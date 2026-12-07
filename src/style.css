@@ -798,6 +798,31 @@ body {
   box-shadow: 0 0 26px rgba(255, 200, 130, 0.75);
 }
 
+.scope-marker {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 1px solid #ffe3b6;
+  box-shadow: 0 0 8px #17140e;
+}
+
+.scope-marker-near {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.scope-marker-far {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.mobile.is-sighting .m-buttons,
+.mobile.is-sighting .stick,
+.mobile.is-sighting .mobile-strip {
+  display: none;
+}
+
 .scope-head {
   position: absolute;
   left: 50%;
@@ -872,9 +897,9 @@ body {
   left: 50%;
   bottom: calc(18vh - 14px);
   transform: translateX(-50%);
-  font-size: 7px;
-  letter-spacing: 0.26em;
-  color: rgba(233, 226, 210, 0.3);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: #f0e5d2;
   white-space: nowrap;
 }
 

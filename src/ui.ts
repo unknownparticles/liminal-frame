@@ -54,6 +54,8 @@ export class UI {
   private scopeAlign = $('scope-align');
   private scopeFill = $('scope-meter-fill');
   private scopeFoot = $('scope-foot');
+  private scopeNear = $('scope-near');
+  private scopeFar = $('scope-far');
   private startScreen = $('screen-start');
   private pauseScreen = $('screen-pause');
   private endingScreen = $('screen-ending');
@@ -67,6 +69,7 @@ export class UI {
   private endExposures = $('end-exposures');
   private endPlaced = $('end-placed');
   private mobile = $('mobile');
+  private mobilePause = $('mobile-pause');
   private stick = $('stick');
   private knob = $('stick-knob');
   private interactionHint = $('interaction-hint');
@@ -362,6 +365,9 @@ export class UI {
     this.hud.classList.toggle('is-viewfinder', mode === 'viewfinder');
     this.hud.classList.toggle('is-scope', mode === 'sight');
     this.hud.classList.toggle('is-cinematic', mode === 'cinematic' || mode === 'ending');
+    this.mobile.classList.toggle('is-sighting', mode === 'sight');
+    this.mobilePause.textContent = mode === 'sight' ? 'BACK' : 'II';
+    this.mobilePause.setAttribute('aria-label', mode === 'sight' ? 'Leave sight' : 'Pause');
     if (mode !== 'explore') this.setPrompt(null);
     // mobile buttons
     const showShoot = mode === 'viewfinder';
@@ -414,7 +420,14 @@ export class UI {
   }
 
   setScopeFoot(text: string) {
-    this.scopeFoot.textContent = text;
+    if (this.scopeFoot.textContent !== text) this.scopeFoot.textContent = text;
+  }
+
+  setScopeMarkers(near: { x: number; y: number }, far: { x: number; y: number }) {
+    for (const [marker, point] of [[this.scopeNear, near], [this.scopeFar, far]] as const) {
+      marker.style.left = `${(1 + point.x) * 50}%`;
+      marker.style.top = `${(1 - point.y) * 50}%`;
+    }
   }
 
   setScopeFramed(v: boolean) {
