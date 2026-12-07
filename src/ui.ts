@@ -369,6 +369,7 @@ export class UI {
     this.hud.classList.toggle('is-viewfinder', mode === 'viewfinder');
     this.hud.classList.toggle('is-scope', mode === 'sight');
     this.hud.classList.toggle('is-cinematic', mode === 'cinematic' || mode === 'ending');
+    if (mode === 'ending') this.titleCard.classList.remove('is-active');
     this.mobile.classList.toggle('is-sighting', mode === 'sight');
     this.mobile.classList.toggle('is-viewfinding', mode === 'viewfinder');
     this.mobilePause.textContent = mode === 'sight' ? 'BACK' : 'II';

@@ -77,8 +77,9 @@ export class Level {
   exitOpened = false;
   exitDoorPivot!: THREE.Group;
   exitDoorBody: CANNON.Body | null = null;
-  exitGlow!: THREE.Mesh;
-  exitVoid!: THREE.Group;
+  private exitGlow!: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private exitLight!: THREE.PointLight;
+  private exitPanels!: { left: THREE.Mesh; right: THREE.Mesh; ceiling: THREE.Mesh };
   staffDoorMesh!: THREE.Mesh;
 
   loopDoorPivot!: THREE.Group;
@@ -1701,13 +1702,13 @@ export class Level {
     });
     this.addColliderOnly(3.4, 0.3, 3.8, 26.1, 4.5, -1.55);
     // side walls
-    this.addBox(3.4, 2.95, 0.18, 26.1, 6.125, -3.45, whiteMat, {
+    const left = this.addBox(3.4, 2.95, 0.18, 26.1, 6.125, -3.45, whiteMat, {
       tile: 2,
       collider: false,
       group: voidG,
     });
     this.addColliderOnly(3.4, 2.95, 0.18, 26.1, 6.125, -3.45);
-    this.addBox(3.4, 2.95, 0.18, 26.1, 6.125, 0.35, whiteMat, {
+    const right = this.addBox(3.4, 2.95, 0.18, 26.1, 6.125, 0.35, whiteMat, {
       tile: 2,
       collider: false,
       group: voidG,
@@ -1721,7 +1722,7 @@ export class Level {
     });
     this.addColliderOnly(0.2, 2.95, 3.8, 27.8, 6.125, -1.55);
     // ceiling
-    this.addBox(3.4, 0.18, 3.8, 26.1, 7.55, -1.55, whiteMat, {
+    const ceiling = this.addBox(3.4, 0.18, 3.8, 26.1, 7.55, -1.55, whiteMat, {
       tile: 2,
       collider: false,
       group: voidG,
@@ -1729,7 +1730,7 @@ export class Level {
     this.addColliderOnly(3.4, 0.18, 3.8, 26.1, 7.55, -1.55);
     const white = new THREE.Mesh(
       new THREE.PlaneGeometry(3.4, 2.8),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfffaf0).multiplyScalar(2.4) }),
+      new THREE.MeshBasicMaterial({ color: 0xfffaf0 }),
     );
     white.position.set(27.68, 6.1, -1.55);
     white.rotation.y = -Math.PI / 2;
@@ -1739,7 +1740,8 @@ export class Level {
     voidG.add(exitLight);
     this.group.add(voidG);
     this.exitGlow = white;
-    this.exitVoid = voidG;
+    this.exitLight = exitLight;
+    this.exitPanels = { left, right, ceiling };
   }
 
   /* --------------------------- props --------------------------- */
@@ -2155,15 +2157,29 @@ export class Level {
       this.exitDoorBody = null;
     }
     this.exitGlow.visible = true;
-    (this.exitGlow.material as THREE.MeshBasicMaterial).color.setRGB(2.4, 2.3, 2.0);
-    const l = this.exitVoid.children.find((c) => (c as THREE.PointLight).isPointLight) as THREE.PointLight;
-    if (l) l.intensity = 55;
+    this.exitLight.intensity = 14;
     this.animatedProps.push({
       mesh: this.exitDoorPivot as unknown as THREE.Group,
       base: this.exitDoorPivot.position.clone(),
       phase: 0,
       amp: 0,
     });
+  }
+
+  updateExitCinematic(time: number, reducedMotion: boolean) {
+    const unfold = THREE.MathUtils.smoothstep(time, 0.45, 3.6);
+    const light = THREE.MathUtils.smoothstep(time, 1.2, 4.5);
+    const { left, right, ceiling } = this.exitPanels;
+    if (!reducedMotion) {
+      left.position.z = -3.45 - 1.6 * unfold;
+      right.position.z = 0.35 + 1.6 * unfold;
+      left.rotation.x = 0.62 * unfold;
+      right.rotation.x = -0.62 * unfold;
+      ceiling.position.y = 7.55 + 1.15 * unfold;
+      ceiling.rotation.z = 0.24 * unfold;
+    }
+    this.exitLight.intensity = 14 + 33 * light;
+    this.exitGlow.material.color.setRGB(1 + 1.25 * light, 0.96 + 1.14 * light, 0.9 + light);
   }
 
   openPortal() {

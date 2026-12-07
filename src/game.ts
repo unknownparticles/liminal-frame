@@ -138,6 +138,7 @@ export class Game {
   private endingT = 0;
   private endingStarted = false;
   private endingStart = new THREE.Vector3();
+  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private endingPhotos: { mesh: THREE.Mesh; base: THREE.Vector3; phase: number }[] = [];
   private debugView = false;
 
@@ -1277,7 +1278,6 @@ export class Game {
 
   private spawnEndingPhotos() {
     const items = this.photos.items.slice(0, 9);
-    const center = new THREE.Vector3(26.0, 6.0, -1.55);
     const positions = [
       [25.3, 6.5, -0.9],
       [25.8, 5.3, -2.2],
@@ -1321,7 +1321,6 @@ export class Game {
       this.level.scene.add(mesh);
       this.endingPhotos.push({ mesh, base: mesh.position.clone(), phase: Math.random() * 10 });
     }
-    void center;
   }
 
   private updateEnding(dt: number) {
@@ -1329,17 +1328,18 @@ export class Game {
     const t = this.endingT;
     const k = clamp01(t / 5.4);
     const e = 1 - Math.pow(1 - k, 2.6);
+    this.level.updateExitCinematic(t, this.reducedMotion);
     // move from the threshold into the white
     const from = this.endingStart;
     this.camera.position.set(
-      THREE.MathUtils.lerp(from.x, 26.9, e),
-      THREE.MathUtils.lerp(from.y, 6.15, e) + Math.sin(t * 0.7) * 0.03 * k,
+      THREE.MathUtils.lerp(from.x, 25.6, e),
+      THREE.MathUtils.lerp(from.y, 6.15, e) + (this.reducedMotion ? 0 : Math.sin(t * 0.7) * 0.03 * k),
       THREE.MathUtils.lerp(from.z, -1.55, e),
     );
     this.camera.fov = THREE.MathUtils.lerp(55, 72, e);
     this.camera.updateProjectionMatrix();
     this.camera.lookAt(27.6, 6.0, -1.55);
-    this.camera.rotation.z += Math.sin(t * 0.55) * 0.012 * k;
+    if (!this.reducedMotion) this.camera.rotation.z += Math.sin(t * 0.55) * 0.012 * k;
 
     for (const p of this.endingPhotos) {
       const ph = p.phase + t;
