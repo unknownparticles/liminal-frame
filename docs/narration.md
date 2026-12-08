@@ -1,6 +1,6 @@
 # 旁白音频
 
-游戏从 `public/narration/{zh,en}/` 按需加载 MP3。台词和字幕共用 `src/narration-lines.json`。试玩音频使用 [Qwen3 TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice) 的 Serena 音色离线生成，两种语言使用同一个发音人。
+游戏从 `public/narration/{zh,en}/` 按需加载 MP3。台词和字幕共用 `src/narration-lines.json`。中英文音频均由同一个语音接口生成，统一使用 `alloy` 音色。 [语音接口文档](https://web2.alunapi.top/docs)
 
 ## 使用语音接口重新生成
 
