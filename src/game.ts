@@ -10,6 +10,7 @@ import { PhotoSystem, type PhotoItem } from './photos';
 import { UI } from './ui';
 import { Input } from './input';
 import { AudioEngine } from './audio';
+import { Narration } from './narration';
 
 const FilmShader = {
   uniforms: {
@@ -92,6 +93,10 @@ export class Game {
   private ui = new UI();
   private input: Input;
   private audio = new AudioEngine();
+  private narration = new Narration(
+    () => this.audio.ctx,
+    (text, language) => this.ui.setNarrationCaption(text, language),
+  );
 
   private state: GameState = 'menu';
   private started = false;
@@ -197,6 +202,7 @@ export class Game {
     this.resizeRenderer();
 
     this.wireUI();
+    this.ui.setNarrationLanguage(this.narration.language);
     this.wireInput();
     this.wireInteractions();
     this.buildRayTargets();
@@ -274,6 +280,7 @@ export class Game {
       },
       onMobileAction: (a) => this.mobileAction(a),
       onToggleGuide: () => this.toggleGuide(),
+      onNarrationLanguage: (language) => this.narration.setLanguage(language),
       onStick: (x, y) => this.input.setMobile(x, y),
     };
   }
@@ -363,6 +370,7 @@ export class Game {
     if (this.grabbed) this.releaseGrab();
     this.photos.clearPreview();
     this.state = 'paused';
+    this.narration.stop();
     this.player.freeze(true);
     this.ui.setPrompt(null);
     this.ui.showPause({
@@ -387,6 +395,7 @@ export class Game {
 
   private setStage(stage: number) {
     if (stage < this.stage) return;
+    if (stage !== this.stage) this.narration.onStage(stage);
     this.stage = stage;
     const { title, sub } = this.objectiveFor(stage);
     this.ui.setObjective(title, sub);
@@ -603,6 +612,7 @@ export class Game {
 
     if (this.sightActive) {
       this.updateSight(dt);
+      this.updateNarration(dt);
       this.level.update(dt, this.elapsed);
       this.ui.updateTime(this.elapsed);
       return;
@@ -693,7 +703,24 @@ export class Game {
     this.ui.setExposures(this.exposuresTotal);
     if (this.cameraMode) this.ui.setViewfinderCount(this.photos.items.length, 9);
     this.updateGuideMarker();
+    this.updateNarration(dt);
     this.checkEndingTrigger();
+  }
+
+  private updateNarration(dt: number) {
+    if (this.state !== 'playing') return;
+    const position = this.player.body.position;
+    const camera = this.level.cameraPickupBase;
+    this.narration.update(dt, {
+      stage: this.stage,
+      cameraDistance: Math.hypot(position.x - camera.x, position.z - camera.z),
+      activeInput: Math.abs(this.input.forward) + Math.abs(this.input.right) > 0.12 ||
+        Math.abs(this.input.lookX) + Math.abs(this.input.lookY) > 0.5 ||
+        this.input.clicked || this.input.pressed.size > 0 || this.input.mobileJump,
+      sight: this.sightActive,
+      busy: this.capturePending > 0 || this.developing > 0 || this.portalCinematic ||
+        this.loopTeleporting || (this.sightActive && this.sightAlign > 0.05 && !this.sightLocked),
+    });
   }
 
   private handleActions(dt: number) {
@@ -1342,6 +1369,7 @@ export class Game {
     if (this.endingStarted) return;
     this.endingStarted = true;
     this.state = 'ending';
+    this.narration.stop();
     this.input.exitPointerLock();
     this.photos.clearPreview();
     this.endingT = 0;
@@ -1459,6 +1487,7 @@ export class Game {
       return;
     }
     if (a !== 'pause' && (this.developing > 0 || this.capturePending > 0 || this.portalCinematic || this.loopTeleporting)) return;
+    this.narration.onActivity();
     switch (a) {
       case 'jump':
         this.input.setMobileJump(true);

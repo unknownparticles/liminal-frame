@@ -1,0 +1,54 @@
+{
+  "camera-near": {
+    "zh": "台灯还亮着。桌上那台相机，好像在等你。",
+    "en": "The lamp is still on. I think that camera was left there for you."
+  },
+  "camera-away": {
+    "zh": "相机还在书桌上。咱们就这么走了？",
+    "en": "The camera's still on the desk. Are we really leaving it there?"
+  },
+  "idle-room": {
+    "zh": "你也在听吗？这房间安静得有点过头了。",
+    "en": "Are you listening too? This room is a little too quiet."
+  },
+  "idle-camera": {
+    "zh": "要不看看那面铜框镜子？它照出来的东西，好像不太对。",
+    "en": "Maybe try the brass mirror. I don't think it's reflecting this room."
+  },
+  "idle-photo": {
+    "zh": "出口牌下面那面墙，胶带还没撕。照片贴上去试试？",
+    "en": "See the tape under the exit sign? Try sticking the hallway photo there."
+  },
+  "idle-stairs": {
+    "zh": "箱子搬到平台边。先跳箱子，再跳上去。一步一步来。",
+    "en": "Move the crate to the platform. Jump on the crate, then up. One step at a time."
+  },
+  "idle-sight": {
+    "zh": "让菱形进到圆环里。对准了，就停一会儿。",
+    "en": "Move the diamond into the ring. Once they line up, hold still for a moment."
+  },
+  "idle-late": {
+    "zh": "我们再往前看看吧。反正这里也没有钟在走。",
+    "en": "Shall we keep going? It's not like any of the clocks here are ticking."
+  },
+  "camera-picked": {
+    "zh": "还温着呢。先拍一张镜子里的走廊吧。",
+    "en": "It's still warm. Let's start with the hallway in the mirror."
+  },
+  "photo-developed": {
+    "zh": "还真拍出来了。把它贴到有胶带的墙上试试。",
+    "en": "It actually came out. Try putting it on the wall with the tape."
+  },
+  "portal-opened": {
+    "zh": "等等。现在真的能走进去了。",
+    "en": "Wait. We can actually walk in now."
+  },
+  "bridge-formed": {
+    "zh": "桥连上了。咱们从第一段楼梯走过去。",
+    "en": "The bridge is there. Let's take the first flight up and cross it."
+  },
+  "exit-opened": {
+    "zh": "嗯。希望这次，门后不是同一个房间。",
+    "en": "Well. Let's hope this door doesn't lead back to the same room."
+  }
+}

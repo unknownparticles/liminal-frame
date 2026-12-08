@@ -1,3 +1,5 @@
+import type { NarrationLanguage } from './narration';
+
 export interface UIHandlers {
   onStart: () => void;
   onResume: () => void;
@@ -5,6 +7,7 @@ export interface UIHandlers {
   onSelectPhoto: (index: number) => void;
   onMobileAction: (action: string) => void;
   onToggleGuide: () => void;
+  onNarrationLanguage: (language: NarrationLanguage) => void;
   onStick: (x: number, y: number) => void;
 }
 
@@ -34,6 +37,8 @@ export class UI {
   private guideMarker = $('guide-marker');
   private guideLabel = $('guide-label');
   private guideArrow = $('guide-arrow');
+  private narrationCaption = $('narration-caption');
+  private narrationLanguage = $('narration-language') as HTMLSelectElement;
   private exposures = $('hud-exposures');
   private clock = $('hud-time');
   private prompt = $('prompt');
@@ -93,6 +98,9 @@ export class UI {
     this.bindButton('btn-restart', () => this.handlers?.onRestart());
     this.bindButton('btn-replay', () => this.handlers?.onRestart());
     this.bindButton('btn-guide', () => this.handlers?.onToggleGuide());
+    this.narrationLanguage.addEventListener('change', () => {
+      this.handlers?.onNarrationLanguage(this.narrationLanguage.value as NarrationLanguage);
+    });
     if (this.isTouch) this.guideToggle.classList.add('is-touch');
     this.bindButton('mobile-pause', () => this.handlers?.onMobileAction('pause'));
     document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((b) => {
@@ -258,6 +266,16 @@ export class UI {
 
   hideGuideMarker() {
     this.guideMarker.hidden = true;
+  }
+
+  setNarrationLanguage(language: NarrationLanguage) {
+    this.narrationLanguage.value = language;
+  }
+
+  setNarrationCaption(text: string, language?: 'zh' | 'en') {
+    this.narrationCaption.hidden = !text;
+    this.narrationCaption.lang = language === 'en' ? 'en' : 'zh-CN';
+    this.narrationCaption.textContent = text;
   }
 
   setExposures(n: number) {

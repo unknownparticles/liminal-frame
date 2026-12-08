@@ -454,6 +454,35 @@ body {
   transform: translate(-50%, 0);
 }
 
+.narration-caption {
+  position: absolute;
+  z-index: 27;
+  left: 50%;
+  bottom: 23%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(540px, calc(100% - 44px));
+  padding: 8px 13px;
+  border-left: 2px solid #eabd87;
+  background: rgba(15, 12, 9, 0.9);
+  color: #fff0d9;
+  font: 14px/1.55 var(--sans);
+  letter-spacing: 0.025em;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+.hud.is-scope .narration-caption {
+  bottom: 4%;
+}
+
+@media (hover: none) and (pointer: coarse) and (orientation: portrait) {
+  .hud:not(.is-scope) .narration-caption {
+    top: 32%;
+    bottom: auto;
+  }
+}
+
 .toast span {
   display: inline-block;
   padding: 8px 16px;
@@ -1480,6 +1509,28 @@ body {
   display: flex;
   gap: 10px;
   justify-content: center;
+}
+
+.narration-setting {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 9px 0;
+  font: 14px var(--sans);
+  color: var(--paper);
+}
+
+.narration-setting select {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  color: inherit;
+  background: #211b16;
+  color-scheme: dark;
+  font: inherit;
 }
 
 .btn-ghost {
