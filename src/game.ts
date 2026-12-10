@@ -4,13 +4,22 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { Level, type Prop } from './level';
 import { Player } from './player';
 import { PhotoSystem, type PhotoItem } from './photos';
 import { UI } from './ui';
 import { Input } from './input';
 import { AudioEngine } from './audio';
 import { Narration } from './narration';
+import { CHAPTERS, ALL_CHAPTERS } from './chapters';
+import type {
+  ChapterContext,
+  ChapterDefinition,
+  ChapterScript,
+  ChapterWorld,
+  PhotoSubject,
+  PortalSurface,
+  Prop,
+} from './chapter';
 
 const FilmShader = {
   uniforms: {
@@ -67,29 +76,29 @@ const FilmShader = {
   `,
 };
 
-type GameState = 'menu' | 'playing' | 'paused' | 'ending';
+type GameState = 'menu' | 'playing' | 'paused' | 'ending' | 'complete';
 
 interface AimTarget {
   kind: 'prop' | 'interactable' | 'photo' | 'blocked' | 'none';
   prop?: Prop;
   photo?: THREE.Object3D;
-  interactable?: import('./level').Interactable;
+  interactable?: import('./chapter').Interactable;
   distance: number;
 }
 
+const PROGRESS_KEY = 'liminal-frame-progress';
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-const easeOut = (v: number) => 1 - Math.pow(1 - v, 3);
 
 export class Game {
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer;
   private camera: THREE.PerspectiveCamera;
   private composer: EffectComposer;
+  private renderPass: RenderPass;
   private bloom: UnrealBloomPass;
   private grade: ShaderPass;
-  private level: Level;
-  private player: Player;
-  private photos: PhotoSystem;
   private ui = new UI();
   private input: Input;
   private audio = new AudioEngine();
@@ -109,18 +118,31 @@ export class Game {
   private menuTime = 0;
   private time = 0;
 
+  /* ---------------- chapter state ---------------- */
+
+  private chapterIndex = 0;
+  private chapterDef: ChapterDefinition = CHAPTERS[0];
+  private script: ChapterScript = CHAPTERS[0].create().script;
+  private world!: ChapterWorld;
+  private player!: Player;
+  private photos!: PhotoSystem;
+  private chapterContext!: ChapterContext;
+  private completed = new Set<number>();
+
+  /* ---------------- gameplay state ---------------- */
+
   private stage = 0;
   private guideEnabled = true;
   private guidePoint = new THREE.Vector3();
-  private mirrorInFrame = false;
+  private subjectInFrame = false;
   private exposuresTotal = 0;
 
   private cameraMode = false;
   private capturePending = 0;
   private developing = 0;
   private pendingDevelopItem: PhotoItem | null = null;
+  private lastDeveloped: PhotoItem | null = null;
   private developSounded = false;
-  private developingShown = false;
   private lastShutter = 0;
 
   private grabbed: Prop | null = null;
@@ -140,6 +162,8 @@ export class Game {
   private sightRight = new THREE.Vector3();
   private sightNearMark = new THREE.Vector3();
   private sightFarMark = new THREE.Vector3();
+  private sightLine = new THREE.Vector3();
+  private sightOnLine = new THREE.Vector3();
 
   private shake = 0;
   private fovBoost = 0;
@@ -151,6 +175,7 @@ export class Game {
   private endingStart = new THREE.Vector3();
   private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private endingPhotos: { mesh: THREE.Mesh; base: THREE.Vector3; phase: number }[] = [];
+  private endingScreenShown = false;
   private debugView = false;
 
   private menuCamPos = new THREE.Vector3(1.35, 1.78, 3.35);
@@ -177,19 +202,12 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.05, 90);
     this.camera.position.copy(this.menuCamPos);
 
-    this.level = new Level();
-    this.applyEnvironment();
-
-    this.player = new Player(this.level.scene, this.level.world, this.level.mats, this.camera, this.level.matPlayer);
-    this.player.setMode('cinematic');
-    this.player.mesh.visible = false;
-
-    this.photos = new PhotoSystem(this.level, this.player);
     this.input = new Input(canvas);
 
     // post pipeline
     this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.level.scene, this.camera));
+    this.renderPass = new RenderPass(new THREE.Scene(), this.camera);
+    this.composer.addPass(this.renderPass);
     this.bloom = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
       0.32,
@@ -204,69 +222,152 @@ export class Game {
     this.wireUI();
     this.ui.setNarrationLanguage(this.narration.language);
     this.wireInput();
-    this.wireInteractions();
-    this.buildRayTargets();
+    this.readProgress();
 
+    this.loadChapter(0);
     this.ui.setMode('menu');
-    this.setStage(0);
-    this.ui.renderInventory([], 0, { hasCamera: false, max: 9 });
     this.camera.lookAt(this.menuCamLook);
     this.player.camera.updateProjectionMatrix();
+    this.renderChapterList();
 
     window.addEventListener('resize', this.resizeFn);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.state === 'playing') this.pause();
     });
 
-    // capture / shutter
-    this.photos.onPortalOpened = () => this.onPortalOpened();
-    this.photos.onPortalComplete = () => this.onPortalComplete();
-    this.photos.onPlaced = () => this.onPhotoPlaced();
-
     this.lastFrame = performance.now();
     this.animate();
-    if (import.meta.env.DEV) this.exposeDebug();
+    this.exposeDebug();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  chapter management                                                 */
+  /* ------------------------------------------------------------------ */
+
+  private loadChapter(index: number) {
+    const clamped = Math.max(0, Math.min(CHAPTERS.length - 1, index));
+    this.loadChapterDef(CHAPTERS[clamped]);
+  }
+
+  private loadChapterDef(def: ChapterDefinition) {
+    this.teardownChapter();
+
+    const { world, script } = def.create();
+    this.chapterIndex = def.index;
+    this.chapterDef = def;
+    this.world = world;
+    this.script = script;
+
+    this.player = new Player(world.scene, world.world, world.mats, this.camera, world.matPlayer);
+    this.player.setMode('cinematic');
+    this.player.mesh.visible = false;
+
+    const max = script.photo?.max ?? 9;
+    this.photos = new PhotoSystem(world, this.player, {
+      subjects: script.photoSubjects ?? [],
+      surfaces: script.portalSurfaces ?? [],
+      max,
+      kindTags: script.photo?.kindTags ?? { plain: '普通' },
+      serialPrefix: script.photo?.serialPrefix ?? '000',
+      fallbackLabel: script.photo?.label ?? (() => 'LIMINAL FRAME'),
+    });
+    // 照片系统 → 引擎的回调（贴到传送面后通道展开 / 演出收尾）
+    this.photos.onPortalOpened = (surface) => this.onPortalOpened(surface);
+    this.photos.onPortalComplete = (surface) => this.onPortalComplete(surface);
+
+    this.renderPass.scene = world.scene;
+
+    // reset per-chapter runtime state
+    this.stage = 0;
+    this.elapsed = 0;
+    this.exposuresTotal = 0;
+    this.sightActive = false;
+    this.sightAlign = 0;
+    this.sightLocked = false;
+    this.grabbed = null;
+    this.cameraMode = false;
+    this.portalCinematic = false;
+    this.loopTeleporting = false;
+    this.endingStarted = false;
+    this.endingScreenShown = false;
+    this.endingT = 0;
+    this.endingPhotos.length = 0;
+    this.capturePending = 0;
+    this.developing = 0;
+    this.pendingDevelopItem = null;
+    this.lastDeveloped = null;
+    this.subjectInFrame = false;
+    this.aimTarget = { kind: 'none', distance: 0 };
+    this.rayTargets = [];
+    this.interactMeshes = [];
+
+    this.chapterContext = this.makeContext();
+    this.narration.setNamespace(def.id, script.narration);
+    this.audio.setMusic(script.musicId ?? def.musicId ?? null);
+
+    this.ui.setChapter(`CHAPTER ${ROMAN[def.index] ?? def.index + 1}`, def.title, def.subtitle);
+    this.ui.renderInventory([], 0, { hasCamera: false, max });
+    this.ui.hideChapterComplete();
+    this.buildRayTargets();
+    this.wireInteractions();
+    this.setStage(0);
+    this.renderChapterList();
+
+    const menu = script.menuCamera;
+    if (menu) {
+      this.menuCamPos.set(...menu.position);
+      this.menuCamLook.set(...menu.look);
+    }
+  }
+
+  private teardownChapter() {
+    if (this.photos) this.photos.dispose();
+    if (this.player) this.player.dispose();
+    if (this.world) this.world.dispose();
+  }
+
+  private makeContext(): ChapterContext {
+    const self = this;
+    return {
+      get player() {
+        return self.player;
+      },
+      get world() {
+        return self.world;
+      },
+      get stage() {
+        return self.stage;
+      },
+      get isTouch() {
+        return self.ui.isTouch;
+      },
+      get position() {
+        return self.player.body.position;
+      },
+      get grabbed() {
+        return self.grabbed;
+      },
+      audio: this.audio,
+      photos: this.photos,
+      setStage: (stage: number) => self.setStage(stage),
+      toast: (text: string, duration?: number) => self.ui.toast(text, duration),
+      fade: (active: boolean, instant?: boolean) => self.ui.fade(active, instant),
+      teleport: (x: number, y: number, z: number, yaw?: number) => self.player.teleport(x, y, z, yaw),
+      takeCamera: () => self.takeCamera(),
+      enterSight: () => self.enterSight(),
+      loopTeleport: (opts) => self.loopTeleport(opts),
+      canUseSight: () => self.canUseSight(),
+    };
+  }
+
+  private surfaceById(id?: string): PortalSurface | undefined {
+    if (!id) return undefined;
+    return (this.script.portalSurfaces ?? []).find((s) => s.id === id);
   }
 
   /* ------------------------------------------------------------------ */
   /*  setup                                                             */
   /* ------------------------------------------------------------------ */
-
-  private applyEnvironment() {
-    const c = document.createElement('canvas');
-    c.width = 1024;
-    c.height = 512;
-    const ctx = c.getContext('2d')!;
-    const g = ctx.createLinearGradient(0, 0, 0, 512);
-    g.addColorStop(0, '#d9cfbb');
-    g.addColorStop(0.38, '#b7ad99');
-    g.addColorStop(0.52, '#6c6457');
-    g.addColorStop(0.72, '#3b352d');
-    g.addColorStop(1, '#191612');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 1024, 512);
-    // soft warm sources near the ceiling
-    for (let i = 0; i < 5; i++) {
-      const x = 90 + i * 215;
-      const y = 120 + (i % 2) * 28;
-      const rad = ctx.createRadialGradient(x, y, 4, x, y, 92);
-      rad.addColorStop(0, 'rgba(255,224,175,0.85)');
-      rad.addColorStop(1, 'rgba(255,224,175,0)');
-      ctx.fillStyle = rad;
-      ctx.fillRect(x - 100, y - 100, 200, 200);
-    }
-    // a cool wash on one side
-    const cool = ctx.createRadialGradient(860, 250, 10, 860, 250, 260);
-    cool.addColorStop(0, 'rgba(170,205,210,0.28)');
-    cool.addColorStop(1, 'rgba(170,205,210,0)');
-    ctx.fillStyle = cool;
-    ctx.fillRect(600, 0, 424, 512);
-    const tex = new THREE.CanvasTexture(c);
-    tex.mapping = THREE.EquirectangularReflectionMapping;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    this.level.scene.environment = tex;
-    this.level.scene.environmentIntensity = 0.48;
-  }
 
   private wireUI() {
     this.ui.handlers = {
@@ -282,6 +383,8 @@ export class Game {
       onToggleGuide: () => this.toggleGuide(),
       onNarrationLanguage: (language) => this.narration.setLanguage(language),
       onStick: (x, y) => this.input.setMobile(x, y),
+      onSelectChapter: (index) => this.selectChapter(index),
+      onNextChapter: () => this.advanceChapter(),
     };
   }
 
@@ -302,28 +405,18 @@ export class Game {
   }
 
   private wireInteractions() {
-    const cam = this.level.getInteractable('camera');
-    if (cam) cam.onInteract = () => this.takeCamera();
-    const loop = this.level.getInteractable('loopdoor');
-    if (loop) loop.onInteract = () => this.useLoopDoor();
-    const loop2 = this.level.getInteractable('loopdoor2');
-    if (loop2) loop2.onInteract = () => this.useLoopDoor2();
-    const staff = this.level.getInteractable('staffdoor');
-    if (staff)
-      staff.onInteract = () => {
-        this.audio.error();
-        this.ui.toast('LOCKED. THE HANDLE IS WARM.', 3000);
-      };
-    const sight = this.level.getInteractable('sight');
-    if (sight) sight.onInteract = () => this.trySight();
-    const exit = this.level.getInteractable('exit');
-    if (exit) exit.onInteract = () => this.openExit();
+    for (const binding of this.script.interactions ?? []) {
+      const interactable = this.world.getInteractable(binding.id);
+      if (!interactable) continue;
+      interactable.onInteract = () => binding.handle(this.chapterContext);
+    }
   }
 
   private buildRayTargets() {
     const set = new Set<THREE.Object3D>();
-    for (const m of this.level.placeableMeshes) set.add(m);
-    for (const it of this.level.interactables) {
+    this.interactMeshes = [];
+    for (const m of this.world.placeableMeshes) set.add(m);
+    for (const it of this.world.interactables) {
       for (const root of it.meshes) {
         root.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) {
@@ -337,6 +430,61 @@ export class Game {
   }
 
   /* ------------------------------------------------------------------ */
+  /*  progress                                                          */
+  /* ------------------------------------------------------------------ */
+
+  private readProgress() {
+    try {
+      const raw = localStorage.getItem(PROGRESS_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { completed?: number[] };
+      for (const c of parsed.completed ?? []) this.completed.add(c);
+    } catch {
+      // storage disabled — the game still works, progress just isn't kept.
+    }
+  }
+
+  private writeProgress() {
+    try {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ completed: [...this.completed] }));
+    } catch {
+      // storage disabled — ignore.
+    }
+  }
+
+  private isUnlocked(index: number) {
+    if (index <= 0) return true;
+    if (this.completed.has(index)) return true;
+    return this.completed.has(index - 1);
+  }
+
+  private renderChapterList() {
+    this.ui.renderChapterList(
+      CHAPTERS.map((c) => ({
+        index: c.index,
+        num: `CHAPTER ${ROMAN[c.index] ?? c.index + 1}`,
+        title: c.title,
+        titleZh: c.titleZh,
+        unlocked: this.isUnlocked(c.index),
+        completed: this.completed.has(c.index),
+        current: c.index === this.chapterIndex,
+      })),
+    );
+  }
+
+  private selectChapter(index: number) {
+    if (!this.isUnlocked(index)) {
+      this.audio.error();
+      return;
+    }
+    if (index === this.chapterIndex && this.state === 'menu') return;
+    this.loadChapter(index);
+    this.ui.setMode('menu');
+    this.camera.lookAt(this.menuCamLook);
+    this.audio.ui();
+  }
+
+  /* ------------------------------------------------------------------ */
   /*  state                                                             */
   /* ------------------------------------------------------------------ */
 
@@ -345,12 +493,19 @@ export class Game {
     this.started = true;
     this.audio.init();
     this.audio.startAmbient();
+    this.beginPlay();
+  }
+
+  private beginPlay() {
     this.state = 'playing';
     this.ui.hideStart();
+    this.ui.hideChapterComplete();
     this.ui.setMode('explore');
-    this.ui.showTitleCard(1050);
-    this.player.teleport(0, 1.15, 2.9, -0.32);
-    this.player.pitch = -0.02;
+    const spawn = this.script.spawn;
+    const card = this.script.titleCard;
+    this.ui.showTitleCard(1050, card?.title ?? 'LIMINAL FRAME', card?.subtitle ?? this.chapterDef.title);
+    this.player.teleport(spawn.position[0], spawn.position[1], spawn.position[2], spawn.yaw);
+    this.player.pitch = spawn.pitch ?? -0.02;
     this.player.setMode('third');
     this.player.mesh.visible = true;
     this.player.freeze(false);
@@ -399,46 +554,17 @@ export class Game {
     this.stage = stage;
     const { title, sub } = this.objectiveFor(stage);
     this.ui.setObjective(title, sub);
-    if (stage === 7) this.level.setExitEnabled(true);
+    this.script.onStage?.(stage, this.chapterContext);
   }
 
   private objectiveFor(stage: number): { title: string; sub: string } {
-    const touch = this.ui.isTouch;
-    const interact = touch ? '点「交互」' : '按鼠标左键';
-    switch (stage) {
-      case 0:
-        return { title: '拿起相机', sub: `走到亮着台灯的书桌前，对准桌上的相机，${interact}。` };
-      case 1:
-        return {
-          title: '拍下铜框镜子里的走廊',
-          sub: touch ? '点「相机」，对准镜子，看到「发现异常走廊」后点「拍照」。' :
-            '按 E 举起相机，将镜子移到准星中央。看到「发现异常走廊」后再按 E 拍照。',
-        };
-      case 2:
-        return {
-          title: '把走廊照片贴到标记墙上',
-          sub: touch ? '选中「走廊」照片，对准绿色 EXIT 牌下贴着胶带的墙，点「放置」。' :
-            '选中「走廊」照片，对准绿色 EXIT 牌下贴着胶带的墙，按 G 放置。',
-        };
-      case 3:
-        return { title: '走进照片打开的通道', sub: '穿过刚打开的墙面。' };
-      case 4:
-        return { title: '走到走廊尽头', sub: '一直往前，进入有两段断开楼梯的大厅。' };
-      case 5:
-        return {
-          title: '借木箱跳上观测平台',
-          sub: touch ? '点「交互」抓取和放下木箱。搬到矮平台边，先跳上箱子，再跳上平台。' :
-            '左键抓取和放下木箱。搬到矮平台边，按空格先跳上箱子，再跳上平台。',
-        };
-      case 6:
-        return { title: '用观测镜连接两段楼梯', sub: `站在平台上，对准三脚架${interact}。把菱形移入圆环并保持不动。` };
-      case 7:
-        return { title: '沿楼梯和新桥前往红门', sub: '回到地面，从第一段楼梯上去，过斜桥后继续上楼。' };
-      case 8:
-        return { title: '打开红门', sub: `走近红门，对准门板${interact}。` };
-      default:
-        return { title: '穿过红门', sub: '往前走进门后的白光。' };
+    const objectives = this.script.objectives ?? [];
+    const source = objectives[stage] ?? objectives[objectives.length - 1];
+    if (!source) return { title: '', sub: '' };
+    if (typeof source === 'function') {
+      return source({ stage, isTouch: this.ui.isTouch });
     }
+    return { title: source.title, sub: source.sub ?? '' };
   }
 
   private toggleGuide() {
@@ -450,13 +576,19 @@ export class Game {
   private updateGuideMarker() {
     const show = this.guideEnabled && this.state === 'playing' && !this.sightActive &&
       !this.portalCinematic && this.capturePending <= 0 && this.developing <= 0 &&
-      (!this.cameraMode || (this.stage === 1 && !this.mirrorInFrame));
-    if (!show) {
+      (!this.cameraMode || (this.stage === 1 && !this.subjectInFrame));
+    if (!show || !this.script.guide) {
       this.ui.hideGuideMarker();
       return;
     }
 
-    const label = this.getGuidePoint(this.guidePoint);
+    const guide = this.script.guide(this.chapterContext);
+    if (!guide) {
+      this.ui.hideGuideMarker();
+      return;
+    }
+    this.guidePoint.copy(guide.point);
+    const label = guide.label;
     this.camera.updateMatrixWorld();
     const view = this.guidePoint.applyMatrix4(this.camera.matrixWorldInverse);
     const behind = view.z >= 0;
@@ -472,57 +604,6 @@ export class Game {
     const arrow = x < margin ? '←' : x > width - margin ? '→' : y < top ? '↑' : y > bottom ? '↓' : '◆';
     this.ui.setGuideMarker(label, THREE.MathUtils.clamp(x, margin, width - margin),
       THREE.MathUtils.clamp(y, top, bottom), arrow);
-  }
-
-  private getGuidePoint(point: THREE.Vector3) {
-    const p = this.player.body.position;
-    switch (this.stage) {
-      case 0:
-        point.copy(this.level.cameraPickupBase).y += 0.26;
-        return '相机';
-      case 1:
-        point.copy(this.level.mirrorGlass.position);
-        return '铜框镜子';
-      case 2:
-        point.set(6.36, 1.5, 0.5);
-        return '贴胶带的墙';
-      case 3:
-        point.set(6.7, 1.45, 0.5);
-        return '走廊入口';
-      case 4:
-        point.set(12.5, 1.45, 0.5);
-        return '走廊尽头';
-      case 5: {
-        const crate = this.level.props.find(prop => prop.id === 'crate-0.7')?.body.position;
-        if (this.canUseSight()) {
-          point.copy(this.level.sightPos);
-          return '观测镜';
-        }
-        if (crate && this.grabbed?.id !== 'crate-0.7' && (crate.z < 5.32 || crate.x < 13.1 || crate.x > 17)) {
-          point.set(crate.x, crate.y + 0.55, crate.z);
-          return '木箱';
-        }
-        point.set(14.8, 1.38, 6.26);
-        return '观测平台';
-      }
-      case 6:
-        point.copy(this.level.sightPos);
-        return '观测镜';
-      case 7:
-        if (p.x >= 18.6 && p.z < -0.6 && p.y > 2.7) {
-          point.set(23.1, 5, -1.55);
-          return '第二段楼梯';
-        }
-        if (p.y > 1.9 && p.x > 15) {
-          point.set(18.2, 2.9, -0.05);
-          return '新出现的斜桥';
-        }
-        point.set(13.45, 0.62, 1.4);
-        return '第一段楼梯';
-      default:
-        point.set(24.22, 5.65, -1.55);
-        return this.stage === 8 ? '红门' : '出口';
-    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -545,13 +626,15 @@ export class Game {
 
     if (this.state === 'menu') {
       this.menuTime += raw;
-      this.level.update(raw, this.menuTime);
+      this.world.update(raw, this.menuTime);
       this.updateMenuCamera(raw);
     } else if (this.state === 'playing') {
       this.updatePlaying(raw);
     } else if (this.state === 'ending') {
-      this.level.update(raw, this.time);
+      this.world.update(raw, this.time);
       this.updateEnding(raw);
+    } else if (this.state === 'complete') {
+      this.world.update(raw, this.time);
     }
 
     this.composer.render();
@@ -613,7 +696,7 @@ export class Game {
     if (this.sightActive) {
       this.updateSight(dt);
       this.updateNarration(dt);
-      this.level.update(dt, this.elapsed);
+      this.world.update(dt, this.elapsed);
       this.ui.updateTime(this.elapsed);
       return;
     }
@@ -625,15 +708,18 @@ export class Game {
       this.aimTimer -= dt;
       if (this.aimTimer <= 0) {
         this.aimTimer = 0.09;
-        const isMirror = this.photos.detectMirrorSubject();
-        this.mirrorInFrame = isMirror;
-        this.ui.setViewfinderSubject(isMirror ? '发现异常走廊' : this.stage === 1 ? '对准铜框镜子' : '普通取景', isMirror);
-        if (isMirror) {
-          this.ui.setViewfinderHint(this.ui.isTouch ? '点「拍照」捕捉走廊' : '按 E 拍下走廊');
-          this.ui.setViewfinderCount(this.photos.items.length, 9);
+        const subject = this.photos.detectSubject();
+        this.subjectInFrame = !!subject;
+        const copy = this.script.viewfinder;
+        const idleSubject = this.resolveCopy(copy?.idleSubject, '普通取景');
+        const idleHint = this.resolveCopy(copy?.idleHint, this.ui.isTouch ? '点「拍照」' : '按 E 拍照');
+        this.ui.setViewfinderSubject(subject ? subject.subjectText : idleSubject, !!subject);
+        if (subject) {
+          const foundHint = this.resolveCopy(copy?.foundHint, subject.captureHint);
+          this.ui.setViewfinderHint(foundHint);
+          this.ui.setViewfinderCount(this.photos.items.length, this.photos.max);
         } else {
-          this.ui.setViewfinderHint(this.stage === 1 ? '把铜框镜子移到准星中央' :
-            this.ui.isTouch ? '点「拍照」' : '按 E 拍照');
+          this.ui.setViewfinderHint(idleHint);
         }
       }
     }
@@ -651,13 +737,11 @@ export class Game {
 
     if (!this.debugView) {
       this.player.update(dt, pi);
-    } else {
-      // no player update while inspecting
     }
 
     if (this.grabbed) this.updateGrab(dt);
-    this.level.world.step(1 / 60, dt, 4);
-    this.level.update(dt, this.elapsed);
+    this.world.world.step(1 / 60, dt, 4);
+    this.world.update(dt, this.elapsed);
 
     const allowPlacement =
       !this.cameraMode &&
@@ -680,19 +764,20 @@ export class Game {
 
     this.scanAim(dt);
     this.updatePrompts(allowPlacement);
-    this.updateStages();
-    this.updateDoorTriggers();
+    this.script.update?.(dt, this.chapterContext);
 
-    // camera feel
+    // camera feel：震动用平滑噪声 + 二次衰减，FOV 用指数回落，避免一帧一抖的生硬感
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt * 1.8);
-      const s = this.shake * 0.045;
-      this.camera.position.x += (Math.random() - 0.5) * s;
-      this.camera.position.y += (Math.random() - 0.5) * s;
-      this.camera.rotation.z += (Math.random() - 0.5) * s * 0.6;
+      const s = this.shake * this.shake * 0.045;
+      const t = this.elapsed;
+      this.camera.position.x += Math.sin(t * 61.3) * s;
+      this.camera.position.y += Math.sin(t * 47.9 + 1.7) * s;
+      this.camera.rotation.z += Math.sin(t * 53.1 + 0.6) * s * 0.5;
     }
     if (this.fovBoost > 0) {
-      this.fovBoost = Math.max(0, this.fovBoost - dt * 9);
+      this.fovBoost *= Math.exp(-dt * 5.5);
+      if (this.fovBoost < 0.02) this.fovBoost = 0;
       if (!this.cameraMode) {
         this.camera.fov = 55 + this.fovBoost;
         this.camera.updateProjectionMatrix();
@@ -701,19 +786,32 @@ export class Game {
 
     this.ui.updateTime(this.elapsed);
     this.ui.setExposures(this.exposuresTotal);
-    if (this.cameraMode) this.ui.setViewfinderCount(this.photos.items.length, 9);
+    if (this.cameraMode) this.ui.setViewfinderCount(this.photos.items.length, this.photos.max);
     this.updateGuideMarker();
     this.updateNarration(dt);
     this.checkEndingTrigger();
   }
 
+  private resolveCopy(
+    value: string | ((ctx: ChapterContext, subject: PhotoSubject | null) => string) | undefined,
+    fallback: string,
+    subject?: PhotoSubject | null,
+  ): string {
+    if (value === undefined) return fallback;
+    if (typeof value === 'function') return value(this.chapterContext, subject ?? null);
+    return value;
+  }
+
   private updateNarration(dt: number) {
     if (this.state !== 'playing') return;
     const position = this.player.body.position;
-    const camera = this.level.cameraPickupBase;
+    const pickup = this.world.cameraPickup?.base;
+    const distance = pickup
+      ? Math.hypot(position.x - pickup.x, position.z - pickup.z)
+      : Infinity;
     this.narration.update(dt, {
       stage: this.stage,
-      cameraDistance: Math.hypot(position.x - camera.x, position.z - camera.z),
+      cameraDistance: distance,
       activeInput: Math.abs(this.input.forward) + Math.abs(this.input.right) > 0.12 ||
         Math.abs(this.input.lookX) + Math.abs(this.input.lookY) > 0.5 ||
         this.input.clicked || this.input.pressed.size > 0 || this.input.mobileJump,
@@ -795,11 +893,12 @@ export class Game {
   private takeCamera() {
     if (this.photos.hasCamera) return;
     this.photos.hasCamera = true;
-    this.level.resetCameraPickup();
+    this.world.cameraPickup?.take();
     this.audio.pickup();
-    this.ui.toast('已拿到相机。去拍铜框镜子里的走廊。', 4200);
-    this.ui.renderInventory(this.photos.thumbs, this.photos.selected, { hasCamera: true, max: 9 });
-    this.setStage(1);
+    this.script.onCameraTaken?.(this.chapterContext);
+    this.ui.renderInventory(this.photos.thumbs, this.photos.selected, { hasCamera: true, max: this.photos.max });
+    const stage = this.script.stageEvents?.cameraTaken;
+    if (stage !== undefined) this.setStage(stage);
     this.ui.setInteractionHintVisible(true);
     if (!this.ui.isTouch) this.input.requestPointerLock();
   }
@@ -816,14 +915,14 @@ export class Game {
       return;
     }
     this.cameraMode = true;
-    this.mirrorInFrame = false;
+    this.subjectInFrame = false;
     this.photos.clearPreview();
     this.player.setMode('first');
     this.ui.showViewfinder(true);
     this.ui.setMode('viewfinder');
-    this.ui.setViewfinderSubject('对准铜框镜子', false);
-    this.ui.setViewfinderHint('把铜框镜子移到准星中央');
-    this.ui.setViewfinderCount(this.photos.items.length, 9);
+    this.ui.setViewfinderSubject(this.resolveCopy(this.script.viewfinder?.idleSubject, '普通取景'), false);
+    this.ui.setViewfinderHint(this.resolveCopy(this.script.viewfinder?.idleHint, this.ui.isTouch ? '点「拍照」' : '按 E 拍照'));
+    this.ui.setViewfinderCount(this.photos.items.length, this.photos.max);
     this.player.freeze(false);
     this.audio.ui();
   }
@@ -849,26 +948,21 @@ export class Game {
     if (performance.now() - this.lastShutter < 400) return;
     this.lastShutter = performance.now();
 
-    const isMirror = this.photos.detectMirrorSubject();
-    const pos = this.player.body.position;
-    let label = 'ROOM 043';
-    if (isMirror) label = 'THE CORRIDOR';
-    else if (pos.x > 23) label = 'THE OTHER SIDE';
-    else if (pos.x > 12.5) label = 'THE STAIRWELL';
-    else if (pos.x > 6.5) label = 'THE CORRIDOR';
-    if (isMirror) label = 'THE CORRIDOR';
+    const subject = this.photos.detectSubject();
+    const label = subject ? subject.label : this.script.photo?.label?.(this.player.body.position) ?? 'LIMINAL FRAME';
+    const kind = subject ? subject.kind : 'plain';
 
-    const item = this.photos.capture(label, isMirror ? 'corridor' : 'plain');
+    const item = this.photos.capture(label, kind);
     if (!item) return;
     this.photos.addItem(item);
     this.exposuresTotal++;
     this.ui.setExposures(this.exposuresTotal);
     this.ui.renderInventory(this.photos.thumbs, this.photos.selected, {
       hasCamera: true,
-      max: 9,
+      max: this.photos.max,
     });
     this.ui.markNewPhoto();
-    this.ui.setViewfinderCount(this.photos.items.length, 9);
+    this.ui.setViewfinderCount(this.photos.items.length, this.photos.max);
     this.ui.flash();
     this.audio.shutter();
     this.shake = 0.5;
@@ -876,8 +970,14 @@ export class Game {
     this.capturePending = 0.5;
     this.pendingDevelopItem = item;
 
-    this.ui.setViewfinderSubject(isMirror ? '走廊已拍下' : '已拍照', isMirror);
-    this.ui.setViewfinderHint(isMirror ? '正在冲印走廊照片' : '正在显影…');
+    const copy = this.script.viewfinder;
+    const captured = copy?.capturedSubject
+      ? this.resolveCopy(copy.capturedSubject, '已拍照', subject)
+      : subject ? subject.subjectText : '已拍照';
+    this.ui.setViewfinderSubject(captured, !!subject);
+    this.ui.setViewfinderHint(
+      this.resolveCopy(copy?.developingHint, subject ? '正在冲印' : '正在显影…', subject),
+    );
     this.audio.print();
   }
 
@@ -885,18 +985,17 @@ export class Game {
     this.player.freeze(true);
     this.developing = 3.0;
     this.developSounded = false;
-    this.ui.showDevelop(item.canvas, item.kind === 'corridor' ? '异常走廊' : '普通照片', '正在显影');
+    this.lastDeveloped = item;
+    const labels = this.script.photo?.developLabels ?? {};
+    const kindLabel = labels[item.kind] ?? this.script.photo?.kindTags?.[item.kind] ?? '普通照片';
+    this.ui.showDevelop(item.canvas, kindLabel, '正在显影');
     this.audio.develop();
     this.audio.setMuted(false);
   }
 
   private onDevelopFinished() {
-    this.ui.toast(this.stage === 1 && !this.photos.items.some(photo => photo.kind === 'corridor')
-      ? '这是普通照片。对准铜框镜子，等到出现「发现异常走廊」再拍。' : '照片已显影。', 4200);
-    if (this.photos.items.some((p) => p.kind === 'corridor') && this.stage < 2) {
-      this.setStage(2);
-      this.ui.toast('走廊照片已选中。对准 EXIT 牌下的胶带墙。', 3400);
-    }
+    const item = this.lastDeveloped;
+    if (item) this.script.onPhotoDeveloped?.(item, this.chapterContext);
   }
 
   private placePhoto() {
@@ -916,54 +1015,48 @@ export class Game {
       this.ui.toast('把准星对准墙面、地板或天花板，看到照片预览后再放置。', 2800);
       return;
     }
-    const movedCorridor = this.photos.selectedItem?.kind === 'corridor';
-    const placedPlainOnPortalWall = this.stage === 2 && this.photos.placement.onPortalWall && !movedCorridor;
+    const item = this.photos.selectedItem;
+    const surfaceId = this.photos.placement.surfaceId;
     const result = this.photos.place();
     this.ui.renderInventory(this.photos.thumbs, this.photos.selected, {
       hasCamera: true,
-      max: 9,
+      max: this.photos.max,
     });
     this.ui.setSelected(this.photos.selected);
     if (result === 'portal') {
-      this.startPortalCinematic();
+      const surface = this.surfaceById(surfaceId);
+      if (surface) this.startPortalCinematic(surface);
     } else if (result === 'placed') {
       this.audio.pickup();
-      this.ui.toast(placedPlainOnPortalWall ? '普通照片已贴好。选中「走廊」照片才能打开通道。' :
-        this.stage === 2 && movedCorridor ? '走廊照片贴在了这里。对准照片交互取回，再贴到 EXIT 牌下的胶带墙上。' :
-          '照片已贴好。对准照片交互可取回。', 4100);
+      if (item) this.script.onPhotoPlaced?.(item, this.chapterContext, surfaceId);
     }
   }
 
-  private startPortalCinematic() {
+  private startPortalCinematic(surface: PortalSurface) {
     this.portalCinematic = true;
     this.player.freeze(true);
     this.ui.setPrompt(null);
-    this.ui.toast('墙面正在打开…', 2600);
     this.audio.ui();
-    this.shake = 0.9;
-    this.fovBoost = 5;
-    if (this.stage < 2) this.setStage(2);
+    this.audio.peel();
+    this.shake = 0.45;
+    this.fovBoost = 4;
+    this.script.onPortalStarting?.(surface, this.chapterContext);
   }
 
-  private onPortalOpened() {
+  private onPortalOpened(surface: PortalSurface) {
     this.audio.portal();
-    this.shake = 1.1;
-    this.fovBoost = 8;
+    this.shake = 0.7;
+    this.fovBoost = 7;
     this.player.freeze(true);
-    this.setStage(3);
-    this.ui.toast('门开了。走进照片里的走廊。', 4200);
+    this.script.onPortalOpened?.(surface, this.chapterContext);
   }
 
-  private onPortalComplete() {
+  private onPortalComplete(surface: PortalSurface) {
     this.portalCinematic = false;
     this.player.freeze(false);
-    this.ui.toast('沿走廊往前，看看尽头有什么。', 4600);
     this.photos.placement = null;
     this.ui.setPrompt(null);
-  }
-
-  private onPhotoPlaced() {
-    // handled by placePhoto
+    this.script.onPortalComplete?.(surface, this.chapterContext);
   }
 
   /* ------------------------------------------------------------------ */
@@ -994,7 +1087,7 @@ export class Game {
         this.aimTarget = { kind: 'photo', photo: obj, distance: h.distance };
         return;
       }
-      const inter = obj.userData.interactable as import('./level').Interactable | undefined;
+      const inter = obj.userData.interactable as import('./chapter').Interactable | undefined;
       const prop = obj.userData.prop as Prop | undefined;
       if (prop) {
         this.aimTarget = { kind: 'prop', prop, distance: h.distance };
@@ -1027,8 +1120,11 @@ export class Game {
     }
     const t = this.aimTarget;
     const use = this.ui.isTouch ? '交互' : '左键';
-    if (allowPlacement && this.photos.placement?.special) {
-      this.ui.setPrompt(this.ui.isTouch ? '放置' : 'G', '贴上走廊照片，打开通道', true);
+    const placement = this.photos.placement;
+    if (allowPlacement && placement?.special) {
+      const surface = this.surfaceById(placement.surfaceId);
+      const label = surface?.prompt ?? '贴上照片，打开通道';
+      this.ui.setPrompt(this.ui.isTouch ? '放置' : 'G', label, true);
       this.ui.setReticle(true, true);
       return;
     }
@@ -1044,25 +1140,30 @@ export class Game {
     }
     if (t.kind === 'interactable' && t.interactable) {
       let label = t.interactable.label;
-      if (t.interactable.id === 'sight') {
-        if (this.level.bridgeFormed) {
+      const sight = this.script.sight;
+      if (sight && t.interactable.id === sight.interactableId) {
+        if (sight.isComplete?.()) {
           this.ui.setPrompt(null);
           this.ui.setReticle(false, true);
           return;
         }
         if (!this.canUseSight()) {
-          label = '先跳上观测平台';
+          label = sight.lockedLabel ?? label;
         }
       }
-      this.ui.setPrompt(use, label, t.interactable.id === 'sight');
+      this.ui.setPrompt(use, label, !!sight && t.interactable.id === sight.interactableId);
       this.ui.setReticle(true, true);
       return;
     }
-    if (allowPlacement && this.photos.placement) {
-      if (this.stage === 2 && this.photos.placement.onPortalWall) {
-        this.ui.setPrompt('相册', '请选中「走廊」照片', true);
-        this.ui.setReticle(true, true);
-        return;
+    if (allowPlacement && placement) {
+      const surface = this.surfaceById(placement.surfaceId);
+      if (surface) {
+        const reject = this.script.placementReject?.(this.chapterContext, surface);
+        if (reject) {
+          this.ui.setPrompt('相册', reject, true);
+          this.ui.setReticle(true, true);
+          return;
+        }
       }
       const label = this.ui.isTouch ? '放置照片，可先旋转' : '放置照片 · R 旋转 · 滚轮缩放';
       this.ui.setPrompt(this.ui.isTouch ? '放置' : 'G', label);
@@ -1095,6 +1196,34 @@ export class Game {
     this.audio.ui();
   }
 
+  /** 循环门传送：淡出 → 传送到别处 → 淡入。 */
+  private loopTeleport(opts: {
+    position: [number, number, number];
+    yaw?: number;
+    pitch?: number;
+    hold?: number;
+    toast?: string;
+    onComplete?: () => void;
+  }) {
+    if (this.loopTeleporting) return;
+    this.loopTeleporting = true;
+    this.player.freeze(true);
+    this.ui.fade(true);
+    this.audio.loop();
+    const hold = opts.hold ?? 600;
+    window.setTimeout(() => {
+      this.player.teleport(opts.position[0], opts.position[1], opts.position[2], opts.yaw);
+      if (opts.pitch !== undefined) this.player.pitch = opts.pitch;
+      if (opts.toast) this.ui.toast(opts.toast, 3800);
+    }, hold);
+    window.setTimeout(() => {
+      this.ui.fade(false);
+      this.player.freeze(false);
+      this.loopTeleporting = false;
+      opts.onComplete?.();
+    }, hold + 650);
+  }
+
   private updateGrab(dt: number) {
     const prop = this.grabbed;
     if (!prop) return;
@@ -1106,7 +1235,7 @@ export class Game {
     const from = new CANNON.Vec3(eye.x, eye.y, eye.z);
     const to = new CANNON.Vec3(target.x, target.y, target.z);
     let obstacleDistance = Infinity;
-    this.level.world.raycastAll(
+    this.world.world.raycastAll(
       from,
       to,
       { collisionFilterMask: 1, skipBackfaces: true },
@@ -1152,97 +1281,25 @@ export class Game {
   }
 
   /* ------------------------------------------------------------------ */
-  /*  doors / stages                                                    */
-  /* ------------------------------------------------------------------ */
-
-  private useLoopDoor() {
-    if (!this.level.loopDoorOpen) {
-      this.level.useLoopDoor();
-      this.audio.door();
-      this.ui.toast('THE DOOR OPENS INTO A SMALL DARK PLACE.', 3200);
-    } else {
-      this.level.closeLoopDoor2();
-      this.audio.door();
-    }
-  }
-
-  private useLoopDoor2() {
-    if (this.loopTeleporting) return;
-    this.level.useLoopDoor2();
-    this.audio.door();
-    this.loopTeleporting = true;
-    this.player.freeze(true);
-    this.ui.fade(true);
-    this.audio.loop();
-    window.setTimeout(() => {
-      this.player.teleport(1.8, 1.05, 3.55, 0);
-      this.player.pitch = -0.02;
-      this.ui.toast('YOU NEVER LEFT.', 3800);
-    }, 600);
-    window.setTimeout(() => {
-      this.ui.fade(false);
-      this.player.freeze(false);
-      this.loopTeleporting = false;
-      this.level.closeLoopDoor2();
-    }, 1250);
-  }
-
-  private updateDoorTriggers() {
-    // nothing continuous for now; doors are driven by interaction
-  }
-
-  private updateStages() {
-    const p = this.player.body.position;
-    if (this.level.portalOpen && p.x > 7.15 && this.stage < 4) {
-      this.setStage(4);
-      this.ui.toast('沿走廊走到底。', 3600);
-    }
-    if (p.x > 12.75 && this.stage >= 4 && this.stage < 5) {
-      this.setStage(5);
-      this.ui.toast('右边的矮平台上有一台观测镜。', 4200);
-    }
-    if (this.stage === 5 && this.canUseSight()) this.setStage(6);
-    if (this.level.bridgeFormed && this.stage < 6) {
-      this.setStage(7);
-    }
-    if (this.level.bridgeFormed && p.x > 23.0 && p.y > 4.2) {
-      if (this.stage < 7) this.setStage(7);
-      if (this.stage < 8) {
-        this.setStage(8);
-        this.ui.toast('走近红门，看到开门提示后交互。', 3600);
-      }
-    }
-  }
-
-  /* ------------------------------------------------------------------ */
   /*  sight                                                             */
   /* ------------------------------------------------------------------ */
 
   private canUseSight() {
+    const sight = this.script.sight;
+    if (!sight) return false;
     const feet = this.player.feet;
-    const anchor = this.level.sightAnchor;
-    return this.player.grounded && feet.y >= anchor.y - 0.08 &&
-      feet.z >= anchor.z - 0.65 &&
-      Math.hypot(feet.x - anchor.x, feet.z - anchor.z) < 1.5;
-  }
-
-  private trySight() {
-    if (this.level.bridgeFormed) {
-      this.ui.toast('THE ROOM HAS ALREADY AGREED.', 2400);
-      return;
-    }
-    if (!this.canUseSight()) {
-      this.audio.error();
-      this.ui.toast('把木箱搬到矮平台边，先跳上箱子，再跳上平台。', 3800);
-      return;
-    }
-    this.enterSight();
+    const anchor = sight.anchor;
+    return this.player.grounded && feet.y >= anchor[1] - 0.08 &&
+      feet.z >= anchor[2] - 0.65 &&
+      Math.hypot(feet.x - anchor[0], feet.z - anchor[2]) < 1.5;
   }
 
   private enterSight() {
-    if (this.sightActive) return;
-    this.setStage(6);
+    const sight = this.script.sight;
+    if (!sight || this.sightActive) return;
+    if (sight.stage !== undefined) this.setStage(sight.stage);
     this.photos.clearPreview();
+    sight.onProgress?.(0, 0);
     this.sightActive = true;
     this.sightAlign = 0;
     this.sightT = 0;
@@ -1250,8 +1307,10 @@ export class Game {
     this.sightLocked = false;
     this.sightExit = 0;
     this.sightOffset.set(-0.34, 0.12);
-    this.sightRight.subVectors(this.level.sightTarget, this.level.sightPos)
-      .cross(THREE.Object3D.DEFAULT_UP).normalize();
+    this.sightRight.subVectors(
+      new THREE.Vector3(...sight.target),
+      new THREE.Vector3(...sight.pos),
+    ).cross(THREE.Object3D.DEFAULT_UP).normalize();
     this.player.freeze(true);
     this.player.setMode('sight');
     this.ui.setMode('sight');
@@ -1264,6 +1323,8 @@ export class Game {
   }
 
   private updateSight(dt: number) {
+    const sight = this.script.sight;
+    if (!sight) return;
     this.sightT += dt;
     const cam = this.camera;
     if (!this.sightLocked) {
@@ -1272,34 +1333,72 @@ export class Game {
       this.sightOffset.x = THREE.MathUtils.clamp(this.sightOffset.x + x, -0.6, 0.6);
       this.sightOffset.y = THREE.MathUtils.clamp(this.sightOffset.y + y, -0.3, 0.3);
     }
-    cam.position.copy(this.level.sightPos).addScaledVector(this.sightRight, this.sightOffset.x);
-    cam.position.y += this.sightOffset.y;
-    const fov = THREE.MathUtils.lerp(38, 31, clamp01(this.sightT / 1.2));
-    cam.fov = fov;
-    cam.lookAt(this.level.sightTarget);
-    cam.updateProjectionMatrix();
-    cam.updateMatrixWorld();
 
-    this.level.markerTips[0].getWorldPosition(this.sightNearMark);
-    this.level.markerTips[1].getWorldPosition(this.sightFarMark);
-    this.sightNearMark.project(cam);
-    this.sightFarMark.project(cam);
-    const a = this.sightNearMark;
-    const b = this.sightFarMark;
-    const offset = Math.hypot((a.x - b.x) * cam.aspect, a.y - b.y);
+    const place = () => {
+      cam.position.set(...sight.pos).addScaledVector(this.sightRight, this.sightOffset.x);
+      cam.position.y += this.sightOffset.y;
+      cam.fov = THREE.MathUtils.lerp(38, 31, clamp01(this.sightT / 1.2));
+      cam.lookAt(new THREE.Vector3(...sight.target));
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+    };
+    /** 两个标记尖端在屏幕上的距离（0 = 完全重合）。 */
+    const measure = () => {
+      sight.markerTips[0]?.getWorldPosition(this.sightNearMark);
+      sight.markerTips[1]?.getWorldPosition(this.sightFarMark);
+      this.sightNearMark.project(cam);
+      this.sightFarMark.project(cam);
+      const a = this.sightNearMark;
+      const b = this.sightFarMark;
+      return Math.hypot((a.x - b.x) * cam.aspect, a.y - b.y);
+    };
+
+    place();
+    let offset = measure();
+
+    // 磁吸：两个标记尖端连成一条线。镜头越接近这条线，空间越主动把它拉过去，
+    // 对齐后干脆吸死——不再要求玩家把像素级精度对准。
+    const near = sight.markerTips[0];
+    const far = sight.markerTips[1];
+    if (near && far) {
+      near.getWorldPosition(this.sightNearMark);
+      far.getWorldPosition(this.sightFarMark);
+      const line = this.sightLine.subVectors(this.sightFarMark, this.sightNearMark);
+      const lenSq = line.lengthSq();
+      if (lenSq > 1e-6) {
+        const k = clamp01(this.sightOnLine.subVectors(cam.position, this.sightNearMark).dot(line) / lenSq);
+        this.sightOnLine.copy(this.sightNearMark).addScaledVector(line, k);
+        const tx = (this.sightOnLine.x - sight.pos[0]) * this.sightRight.x +
+          (this.sightOnLine.z - sight.pos[2]) * this.sightRight.z;
+        const ty = this.sightOnLine.y - sight.pos[1];
+        const pull = this.sightLocked ? 7 : 3.4 * clamp01(1 - offset / 0.13);
+        if (pull > 0) {
+          const blend = 1 - Math.exp(-dt * pull);
+          this.sightOffset.x = THREE.MathUtils.clamp(
+            this.sightOffset.x + (tx - this.sightOffset.x) * blend, -0.6, 0.6);
+          this.sightOffset.y = THREE.MathUtils.clamp(
+            this.sightOffset.y + (ty - this.sightOffset.y) * blend, -0.3, 0.3);
+          place();
+          offset = measure();
+        }
+      }
+    }
+
     const aligned = offset < 0.025;
     if (aligned) {
       this.sightAlign = Math.min(1, this.sightAlign + dt / 2.25);
     } else {
       this.sightAlign = Math.max(0, this.sightAlign - dt * 0.6);
     }
+    // 空间随对齐进度连续变化（桥板一块块显形），而不是等进度条满了才突变
+    sight.onProgress?.(this.sightAlign, clamp01(1 - offset / 0.14));
     this.sightTick -= dt;
     if (this.sightTick <= 0 && !this.sightLocked) {
-      this.sightTick = 0.42;
+      this.sightTick = 0.3;
       this.audio.alignTick(this.sightAlign);
     }
     this.ui.setScope(offset, this.sightAlign, aligned && this.sightAlign > 0.99);
-    this.ui.setScopeMarkers(a, b);
+    this.ui.setScopeMarkers(this.sightNearMark, this.sightFarMark);
     if (!this.sightLocked) {
       this.ui.setScopeFoot(aligned ? '保持不动，等待进度到 100%' :
         this.ui.isTouch ? '拖动视角，把菱形移入圆环' : '缓慢移动鼠标，把菱形移入圆环');
@@ -1307,15 +1406,15 @@ export class Game {
 
     if (this.sightAlign >= 1 && !this.sightLocked) {
       this.sightLocked = true;
-      this.level.formBridge();
+      sight.onAligned?.();
       this.audio.bridge();
       this.audio.alignTick(1);
       this.ui.setScopeFramed(true);
       this.ui.setScopeFoot('对齐完成，桥已出现');
-      this.shake = 0.7;
-      this.setStage(7);
-      this.ui.toast('走上第一段楼梯，穿过新出现的桥。', 5200);
-      this.sightExit = 2.1;
+      this.shake = 0.35;
+      if (sight.alignedStage !== undefined) this.setStage(sight.alignedStage);
+      if (sight.alignedToast) this.ui.toast(sight.alignedToast, 5200);
+      this.sightExit = 2.4;
     }
 
     if (this.sightExit > 0) {
@@ -1328,6 +1427,7 @@ export class Game {
 
   private exitSight() {
     if (!this.sightActive) return;
+    if (!this.sightLocked) this.script.sight?.onProgress?.(0, 0);
     this.sightActive = false;
     this.player.setMode('third');
     this.player.freeze(false);
@@ -1338,31 +1438,28 @@ export class Game {
     this.audio.ui();
   }
 
-  private openExit() {
-    if (!this.level.bridgeFormed) {
-      this.audio.error();
-      this.ui.toast('NOT YET. THE STAIRS HAVE NOT AGREED.', 3000);
-      return;
-    }
-    if (this.level.exitOpened) return;
-    this.level.openExit();
-    this.audio.door();
-    this.setStage(9);
-    this.ui.toast('红门打开了。走进门后的白光。', 4600);
-    const exit = this.level.getInteractable('exit');
-    if (exit) exit.enabled = false;
-  }
-
   /* ------------------------------------------------------------------ */
   /*  ending                                                            */
   /* ------------------------------------------------------------------ */
 
   private checkEndingTrigger() {
-    if (this.state !== 'playing' || !this.level.exitOpened) return;
+    if (this.state !== 'playing') return;
+    const ending = this.script.ending;
+    if (!ending?.trigger) return;
+    if (ending.condition && !ending.condition(this.chapterContext)) return;
     const p = this.player.body.position;
-    if (p.x > 24.9 && p.y > 4.2) {
+    const { min, max } = ending.trigger;
+    if (p.x >= min[0] && p.x <= max[0] &&
+        p.y >= min[1] && p.y <= max[1] &&
+        p.z >= min[2] && p.z <= max[2]) {
       this.startEnding();
     }
+  }
+
+  private isFinale() {
+    const ending = this.script.ending;
+    if (ending?.finale !== undefined) return ending.finale;
+    return this.chapterIndex >= CHAPTERS.length - 1;
   }
 
   private startEnding() {
@@ -1388,17 +1485,8 @@ export class Game {
 
   private spawnEndingPhotos() {
     const items = this.photos.items.slice(0, 9);
-    const positions = [
-      [25.3, 6.5, -0.9],
-      [25.8, 5.3, -2.2],
-      [26.3, 6.6, -1.2],
-      [26.7, 5.1, -2.5],
-      [25.1, 5.6, -2.6],
-      [26.5, 6.1, 0.1],
-      [27.0, 5.8, -1.7],
-      [25.6, 6.8, -1.7],
-      [26.9, 6.9, -0.7],
-    ];
+    const cinematic = this.script.ending?.cinematic;
+    const positions = cinematic?.photoSlots ?? [];
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       const mat = new THREE.MeshBasicMaterial({
@@ -1409,14 +1497,15 @@ export class Game {
         toneMapped: false,
       });
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.636), mat);
-      const [x, y, z] = positions[i % positions.length];
-      mesh.position.set(x, y, z);
+      const slot = positions[i % Math.max(1, positions.length)] ?? [0, 0, 0];
+      mesh.position.set(slot[0], slot[1], slot[2]);
       mesh.rotation.set(Math.random() * 0.8 - 0.4, Math.random() * 1.4 - 0.7, Math.random() * 0.5 - 0.25);
-      this.level.scene.add(mesh);
+      this.world.scene.add(mesh);
       this.endingPhotos.push({ mesh, base: mesh.position.clone(), phase: Math.random() * 10 });
     }
     // a few blank polaroids for the feeling of an unfinished album
-    for (let i = 0; i < 5; i++) {
+    const blanks = cinematic?.blankPhotos ?? 5;
+    for (let i = 0; i < blanks; i++) {
       const mesh = new THREE.Mesh(
         new THREE.PlaneGeometry(0.5, 0.62),
         new THREE.MeshBasicMaterial({
@@ -1426,9 +1515,14 @@ export class Game {
           side: THREE.DoubleSide,
         }),
       );
-      mesh.position.set(25.2 + Math.random() * 1.8, 5.1 + Math.random() * 1.8, -2.4 + Math.random() * 2.4);
+      const slot = positions[(i + 3) % Math.max(1, positions.length)] ?? [0, 0, 0];
+      mesh.position.set(
+        slot[0] + Math.random() * 1.8 - 0.9,
+        slot[1] + Math.random() * 1.8 - 0.9,
+        slot[2] + Math.random() * 2.4 - 1.2,
+      );
       mesh.rotation.set(Math.random(), Math.random(), Math.random());
-      this.level.scene.add(mesh);
+      this.world.scene.add(mesh);
       this.endingPhotos.push({ mesh, base: mesh.position.clone(), phase: Math.random() * 10 });
     }
   }
@@ -1436,19 +1530,23 @@ export class Game {
   private updateEnding(dt: number) {
     this.endingT += dt;
     const t = this.endingT;
-    const k = clamp01(t / 5.4);
+    const cinematic = this.script.ending?.cinematic;
+    const duration = cinematic?.duration ?? 5.4;
+    const k = clamp01(t / duration);
     const e = 1 - Math.pow(1 - k, 2.6);
-    this.level.updateExitCinematic(t, this.reducedMotion);
+    this.world.updateEndingCinematic?.(t, this.reducedMotion);
     // move from the threshold into the white
     const from = this.endingStart;
+    const to = cinematic?.to ?? [from.x, from.y, from.z];
+    const look = cinematic?.lookAt ?? [to[0], to[1], to[2]];
     this.camera.position.set(
-      THREE.MathUtils.lerp(from.x, 25.6, e),
-      THREE.MathUtils.lerp(from.y, 6.15, e) + (this.reducedMotion ? 0 : Math.sin(t * 0.7) * 0.03 * k),
-      THREE.MathUtils.lerp(from.z, -1.55, e),
+      THREE.MathUtils.lerp(from.x, to[0], e),
+      THREE.MathUtils.lerp(from.y, to[1], e) + (this.reducedMotion ? 0 : Math.sin(t * 0.7) * 0.03 * k),
+      THREE.MathUtils.lerp(from.z, to[2], e),
     );
-    this.camera.fov = THREE.MathUtils.lerp(55, 72, e);
+    this.camera.fov = THREE.MathUtils.lerp(cinematic?.fovStart ?? 55, cinematic?.fovEnd ?? 72, e);
     this.camera.updateProjectionMatrix();
-    this.camera.lookAt(27.6, 6.0, -1.55);
+    this.camera.lookAt(look[0], look[1], look[2]);
     if (!this.reducedMotion) this.camera.rotation.z += Math.sin(t * 0.55) * 0.012 * k;
 
     for (const p of this.endingPhotos) {
@@ -1462,15 +1560,50 @@ export class Game {
 
     if (t > 4.9 && !this.endingScreenShown) {
       this.endingScreenShown = true;
+      this.completeChapter();
+    }
+  }
+
+  /** 通关结算：标记进度、显示结算界面。 */
+  private completeChapter() {
+    this.completed.add(this.chapterIndex);
+    this.writeProgress();
+    this.renderChapterList();
+    const ending = this.script.ending;
+    if (this.isFinale()) {
       this.ui.showEnding({
         time: this.ui.formatTime(this.elapsed),
         exposures: this.exposuresTotal,
         placed: this.photos.placedCount,
+        screen: ending?.screen,
       });
+      return;
     }
+    this.state = 'complete';
+    this.ui.showChapterComplete({
+      title: this.chapterDef.title,
+      line: ending?.complete?.line ?? 'The room lets you go.',
+      time: this.ui.formatTime(this.elapsed),
+      exposures: this.exposuresTotal,
+      placed: this.photos.placedCount,
+      button: ending?.complete?.button ?? '继续',
+      buttonSub: ending?.complete?.buttonSub ?? 'NEXT CHAPTER',
+    });
   }
 
-  private endingScreenShown = false;
+  /** 进入下一章。 */
+  private advanceChapter() {
+    const next = this.chapterIndex + 1;
+    if (next >= CHAPTERS.length) {
+      this.ui.hideChapterComplete();
+      this.ui.showStart();
+      this.state = 'menu';
+      return;
+    }
+    this.ui.hideChapterComplete();
+    this.loadChapter(next);
+    this.beginPlay();
+  }
 
   /* ------------------------------------------------------------------ */
   /*  misc                                                              */
@@ -1479,6 +1612,10 @@ export class Game {
   private mobileAction(a: string) {
     if (this.state === 'menu') {
       if (a === 'interact') this.startGame();
+      return;
+    }
+    if (this.state === 'complete') {
+      if (a === 'pause') this.advanceChapter();
       return;
     }
     if (this.state !== 'playing') return;
@@ -1551,12 +1688,55 @@ export class Game {
     this.slowFrames = 0;
   }
 
-  /* expose a small debug API for automated verification */
+  /* ------------------------------------------------------------------ */
+  /*  debug API                                                         */
+  /* ------------------------------------------------------------------ */
+
   private exposeDebug() {
+    const self = this;
     const api = {
+      version: 2,
+      chapters: () =>
+        CHAPTERS.map((c) => ({
+          id: c.id,
+          index: c.index,
+          title: c.title,
+          titleZh: c.titleZh,
+          unlocked: this.isUnlocked(c.index),
+          completed: this.completed.has(c.index),
+        })),
+      current: () => this.chapterIndex,
+      goto: (index: number) => {
+        this.loadChapter(index);
+        if (!this.started) {
+          this.started = true;
+          this.audio.init();
+          this.audio.startAmbient();
+        }
+        this.beginPlay();
+      },
+      gotoId: (id: string) => {
+        const def = ALL_CHAPTERS.find((c) => c.id === id);
+        if (!def) return false;
+        this.loadChapterDef(def);
+        if (!this.started) {
+          this.started = true;
+          this.audio.init();
+          this.audio.startAmbient();
+        }
+        this.beginPlay();
+        return true;
+      },
+      setStage: (n: number) => this.setStage(n),
+      completeChapter: () => {
+        if (this.state === 'playing') this.startEnding();
+        else this.completeChapter();
+      },
       start: () => this.startGame(),
       info: () => ({
         state: this.state,
+        chapter: this.chapterIndex,
+        chapterId: this.chapterDef.id,
         stage: this.stage,
         pos: { x: this.player.body.position.x, y: this.player.body.position.y, z: this.player.body.position.z },
         yaw: this.player.yaw,
@@ -1565,16 +1745,16 @@ export class Game {
         cameraMode: this.cameraMode,
         inventory: this.photos.items.map((i) => ({ kind: i.kind, label: i.label })),
         selected: this.photos.selected,
-        portalOpen: this.level.portalOpen,
-        bridgeFormed: this.level.bridgeFormed,
-        exitOpened: this.level.exitOpened,
+        portalOpen: (this.script.portalSurfaces ?? []).map((s) => s.isOpen()),
         sightActive: this.sightActive,
         sightAlign: this.sightAlign,
         exposures: this.exposuresTotal,
         placed: this.photos.placedCount,
         placement: this.photos.placement
-          ? { special: this.photos.placement.special }
+          ? { special: this.photos.placement.special, surfaceId: this.photos.placement.surfaceId }
           : null,
+        aim: { kind: this.aimTarget.kind, distance: this.aimTarget.distance, label: this.aimTarget.interactable?.label },
+        elapsed: this.elapsed,
       }),
       teleport: (x: number, y: number, z: number, yaw?: number, pitch?: number) => {
         this.player.teleport(x, y, z, yaw);
@@ -1583,6 +1763,39 @@ export class Game {
       look: (yaw: number, pitch: number) => {
         this.player.yaw = yaw;
         this.player.pitch = pitch;
+      },
+      /**
+       * 求解「让准星对准某个世界坐标」的 yaw / pitch。
+       * 用闭环迭代：每帧量一次相机实际朝向，再修正角度，
+       * 这样第三人称弹簧臂的收缩也会被自动补偿。
+       */
+      aimAt: async (x: number, y: number, z: number) => {
+        const player = self.player;
+        const cam = self.camera;
+        const target = new THREE.Vector3(x, y, z);
+        const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+        for (let iter = 0; iter < 10; iter++) {
+          await frame();
+          await frame();
+          const C = cam.position.clone();
+          const L = cam.getWorldDirection(new THREE.Vector3());
+          const w = target.clone().sub(C);
+          const distance = w.length();
+          const desired = w.clone().normalize();
+          if (distance < 0.01) break;
+          const wantYaw = Math.atan2(-desired.x, -desired.z);
+          const wantPitch = Math.asin(THREE.MathUtils.clamp(desired.y, -1, 1));
+          let dy = wantYaw - player.yaw;
+          while (dy > Math.PI) dy -= Math.PI * 2;
+          while (dy < -Math.PI) dy += Math.PI * 2;
+          const dp = wantPitch - player.pitch;
+          // 已经对准了就不要再抖
+          if (Math.abs(dy) < 0.004 && Math.abs(dp) < 0.004) break;
+          player.yaw += dy;
+          player.pitch = THREE.MathUtils.clamp(player.pitch + dp, -0.72, 1.05);
+          void L;
+        }
+        return { yaw: player.yaw, pitch: player.pitch };
       },
       view: (x: number, y: number, z: number, tx: number, ty: number, tz: number) => {
         this.debugView = true;
@@ -1598,7 +1811,7 @@ export class Game {
         this.player.setMode('third');
         this.player.mesh.visible = true;
       },
-      camera: (on: boolean) => {
+      viewfinder: (on: boolean) => {
         if (on) this.enterViewfinder();
         else this.exitViewfinder();
       },
@@ -1607,19 +1820,21 @@ export class Game {
       interact: () => this.onPrimary(),
       takeCamera: () => this.takeCamera(),
       openPortal: () => {
-        this.level.openPortal();
-        this.setStage(3);
+        for (const s of this.script.portalSurfaces ?? []) s.open();
         this.photos.placement = null;
       },
       sight: () => this.enterSight(),
       formBridge: () => {
-        this.level.formBridge();
-        this.setStage(7);
+        const sight = this.script.sight;
+        if (!sight) return;
+        sight.onAligned?.();
+        if (sight.alignedStage !== undefined) this.setStage(sight.alignedStage);
+        if (sight.alignedToast) this.ui.toast(sight.alignedToast, 5200);
+        this.exitSight();
       },
       openExit: () => {
-        this.level.openExit();
-        this.level.setExitEnabled(true);
-        this.setStage(9);
+        const exit = this.world.getInteractable('exit');
+        if (exit) exit.enabled = true;
       },
       finish: () => this.startEnding(),
       skipDevelop: () => {
@@ -1632,17 +1847,21 @@ export class Game {
         this.photos.select(i);
         this.ui.setSelected(i);
       },
-      forceSightResult: () => {
-        this.level.formBridge();
-        this.setStage(7);
-        this.photos.placement = null;
-      },
       audio: this.audio,
-      level: this.level,
-      player: this.player,
-      photos: this.photos,
+      camera: this.camera,
+      get world() {
+        return self.world;
+      },
+      get player() {
+        return self.player;
+      },
+      get photos() {
+        return self.photos;
+      },
       ui: this.ui,
     };
-    (window as unknown as { __liminal: typeof api }).__liminal = api;
+    const target = window as unknown as { __lf: typeof api; __liminal: typeof api };
+    target.__lf = api;
+    target.__liminal = api;
   }
 }

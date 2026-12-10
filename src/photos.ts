@@ -1,8 +1,12 @@
 import * as THREE from 'three';
-import type { Level } from './level';
+import type { ChapterWorld, PhotoSubject, PortalSurface } from './chapter';
 import type { Player } from './player';
 
-export type PhotoKind = 'corridor' | 'plain';
+/**
+ * 照片种类。章节可以自由扩展（'corridor' / 'plain' 只是第一章的两个），
+ * 但 'plain' 保留为「没有拍到任何主体」的默认种类。
+ */
+export type PhotoKind = 'corridor' | 'plain' | (string & {});
 
 export interface PhotoItem {
   id: number;
@@ -14,9 +18,27 @@ export interface PhotoItem {
   index: number;
 }
 
-interface Placement {
+/** 照片系统的配置（由章节脚本提供）。 */
+export interface PhotoSystemConfig {
+  /** 本章的可拍摄主体。 */
+  subjects: PhotoSubject[];
+  /** 本章的传送面。 */
+  surfaces: PortalSurface[];
+  /** 相册容量。 */
+  max: number;
+  /** 照片种类在相册里显示的短标签。 */
+  kindTags: Record<string, string>;
+  /** 相纸序列号前缀。 */
+  serialPrefix: string;
+  /** 没拍到主体时的照片标签。 */
+  fallbackLabel: (position: THREE.Vector3) => string;
+}
+
+export interface Placement {
+  /** 是否会触发传送面。 */
   special: boolean;
-  onPortalWall: boolean;
+  /** 命中的传送面 id。 */
+  surfaceId?: string;
   point: THREE.Vector3;
   normal: THREE.Vector3;
   object: THREE.Object3D;
@@ -34,6 +56,40 @@ interface PrintedPhoto {
 
 const PAPER = '#e9e0cf';
 const INK = '#4c4437';
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const smooth = (v: number) => v * v * (3 - 2 * v);
+
+/**
+ * 贴在墙上的照片：像光圈一样从中心向外打开，
+ * 照片里的画面「显影」成它背后的真实空间（而不是整张一起淡出）。
+ */
+const IRIS_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const IRIS_FRAGMENT = /* glsl */ `
+  uniform sampler2D map;
+  uniform float reveal;
+  uniform float rim;
+  varying vec2 vUv;
+  void main() {
+    vec4 tex = texture2D(map, vUv);
+    float d = distance(vUv, vec2(0.5)) * 1.4142;
+    float r = reveal * 1.35;
+    // 1 = 还是照片，0 = 已经露出真实空间
+    float mask = smoothstep(r - 0.22, r, d);
+    float edge = exp(-pow((d - r) / 0.07, 2.0)) * rim;
+    vec3 col = tex.rgb * mask + vec3(1.0, 0.82, 0.55) * edge;
+    float alpha = clamp(mask + edge * 0.9, 0.0, 1.0);
+    gl_FragColor = vec4(col, alpha);
+    #include <colorspace_fragment>
+  }
+`;
 
 function seededNoiseCanvas(size = 256) {
   const c = document.createElement('canvas');
@@ -55,7 +111,7 @@ function seededNoiseCanvas(size = 256) {
 export class PhotoSystem {
   items: PhotoItem[] = [];
   selected = 0;
-  max = 9;
+  max: number;
   sizeScale = 1;
   rotation = 0;
   placement: Placement | null = null;
@@ -63,12 +119,13 @@ export class PhotoSystem {
   placedCount = 0;
   readonly placedMeshes: THREE.Object3D[] = [];
 
-  onPortalOpened?: () => void;
-  onPortalComplete?: () => void;
+  onPortalOpened?: (surface: PortalSurface) => void;
+  onPortalComplete?: (surface: PortalSurface) => void;
   onPlaced?: (item: PhotoItem) => void;
 
-  private level: Level;
+  private world: ChapterWorld;
   private player: Player;
+  private config: PhotoSystemConfig;
   private ghost: THREE.Group;
   private ghostPlane: THREE.Mesh;
   private ghostOutline: THREE.LineLoop;
@@ -84,17 +141,22 @@ export class PhotoSystem {
     opened: boolean;
     group: THREE.Group;
     plane: THREE.Mesh;
+    material: THREE.ShaderMaterial;
     glow: THREE.Mesh;
     from: THREE.Vector3;
     to: THREE.Vector3;
     fromRotation: THREE.Quaternion;
     toRotation: THREE.Quaternion;
+    surface: PortalSurface;
   } | null = null;
   private raycaster = new THREE.Raycaster();
+  private disposed = false;
 
-  constructor(level: Level, player: Player) {
-    this.level = level;
+  constructor(world: ChapterWorld, player: Player, config: PhotoSystemConfig) {
+    this.world = world;
     this.player = player;
+    this.config = config;
+    this.max = config.max;
     this.noise = seededNoiseCanvas(256);
 
     // a second tiny renderer gives us a clean, correctly tone-mapped frame
@@ -154,7 +216,7 @@ export class PhotoSystem {
     this.ghost.add(this.ghostGlow);
     this.ghost.visible = false;
     this.ghost.renderOrder = 11;
-    level.group.add(this.ghost);
+    world.group.add(this.ghost);
 
     this.heldPhoto = new THREE.Mesh(
       new THREE.PlaneGeometry(0.18, 0.22),
@@ -174,7 +236,12 @@ export class PhotoSystem {
   }
 
   get thumbs() {
-    return this.items.map((it, i) => ({ url: it.url, kind: it.kind, number: i + 1 }));
+    return this.items.map((it, i) => ({
+      url: it.url,
+      kind: it.kind,
+      number: i + 1,
+      tag: this.config.kindTags[it.kind] ?? '普通',
+    }));
   }
 
   select(index: number) {
@@ -262,7 +329,7 @@ export class PhotoSystem {
 
     let canvas: HTMLCanvasElement;
     try {
-      this.captureRenderer.render(this.level.scene, this.photoCam);
+      this.captureRenderer.render(this.world.scene, this.photoCam);
       canvas = this.composePolaroid(this.captureRenderer.domElement, label);
     } finally {
       this.player.setViewModelVisible(vmVisible);
@@ -380,7 +447,7 @@ export class PhotoSystem {
     // serial
     ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(76,68,55,0.34)';
-    ctx.fillText(`NO. 043-${String(this.nextId).padStart(4, '0')}`, W - 40, 724);
+    ctx.fillText(`NO. ${this.config.serialPrefix}-${String(this.nextId).padStart(4, '0')}`, W - 40, 724);
     // slight corner wear
     ctx.fillStyle = 'rgba(120,104,80,0.12)';
     ctx.beginPath();
@@ -411,6 +478,28 @@ export class PhotoSystem {
     obj.quaternion.setFromRotationMatrix(m);
   }
 
+  /** 找到被射线命中的传送面（网格标记或区域判定）。 */
+  private findSurface(object: THREE.Object3D, point: THREE.Vector3): PortalSurface | null {
+    const tagged = object.userData.portalSurface as string | undefined;
+    if (tagged) {
+      const found = this.config.surfaces.find((s) => s.id === tagged);
+      if (found) return found;
+    }
+    for (const surface of this.config.surfaces) {
+      if (surface.mesh && surface.mesh === object) return surface;
+      const region = surface.region;
+      if (!region) continue;
+      if (
+        point.x > region.min[0] && point.x < region.max[0] &&
+        point.y > region.min[1] && point.y < region.max[1] &&
+        point.z > region.min[2] && point.z < region.max[2]
+      ) {
+        return surface;
+      }
+    }
+    return null;
+  }
+
   update(dt: number, allowPlacement: boolean) {
     for (const photo of this.printedPhotos.values()) {
       if (photo.elapsed >= 0.48) continue;
@@ -426,27 +515,40 @@ export class PhotoSystem {
     if (this.portalSequence) {
       const seq = this.portalSequence;
       seq.t += dt;
-      const travel = 1 - Math.pow(1 - Math.min(1, seq.t / 0.55), 3);
+      const t = seq.t;
+      // 从手里飞到墙上：带一点弧线，贴墙时已经减速
+      const travel = 1 - Math.pow(1 - Math.min(1, t / 0.62), 3);
       seq.group.position.lerpVectors(seq.from, seq.to, travel);
+      seq.group.position.y += Math.sin(Math.PI * travel) * 0.07;
       seq.group.quaternion.slerpQuaternions(seq.fromRotation, seq.toRotation, travel);
-      const grow = Math.min(1, Math.max(0, (seq.t - 0.35) / 0.9));
-      const s = 0.08 + travel * 0.24 + (1 - Math.pow(1 - grow, 3)) * 0.68;
+      // 贴稳之后鼓到洞口大小
+      const grow = smooth(clamp01((t - 0.35) / 0.95));
+      const s = 0.08 + travel * 0.24 + grow * 0.68;
       seq.group.scale.set(s, s, 1);
-      if (!seq.opened && seq.t >= 0.9) {
+      if (!seq.opened && t >= 0.9) {
         seq.opened = true;
-        this.level.openPortal();
-        this.onPortalOpened?.();
+        seq.surface.open();
+        this.onPortalOpened?.(seq.surface);
       }
       if (seq.opened) {
-        const fade = Math.min(1, Math.max(0, (seq.t - 1.0) / 1.25));
-        (seq.plane.material as THREE.MeshBasicMaterial).opacity = 1 - fade;
-        (seq.glow.material as THREE.MeshBasicMaterial).opacity = 0.6 * (1 - fade) + 0.1;
+        // 光圈式揭示：照片从中心向外打开，背后的空间「显影」出来
+        seq.material.uniforms.reveal.value = smooth(clamp01((t - 1.05) / 1.4));
+        seq.material.uniforms.rim.value = Math.sin(Math.PI * clamp01((t - 0.95) / 1.9));
+        const fade = clamp01((t - 1.0) / 1.5);
+        (seq.glow.material as THREE.MeshBasicMaterial).opacity = 0.6 * (1 - fade);
         seq.glow.scale.setScalar(1 + fade * 1.8);
       }
-      if (seq.t > 3.0) {
-        this.level.group.remove(seq.group);
+      if (t > 3.2) {
+        this.world.group.remove(seq.group);
+        seq.group.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.geometry.dispose();
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const mat of mats) mat.dispose();
+        });
         this.portalSequence = null;
-        this.onPortalComplete?.();
+        this.onPortalComplete?.(seq.surface);
       }
       return;
     }
@@ -470,7 +572,7 @@ export class PhotoSystem {
     cam.getWorldDirection(dir);
     this.raycaster.set(origin, dir);
     this.raycaster.far = 6.0;
-    const hits = this.raycaster.intersectObjects(this.level.placeableMeshes, false);
+    const hits = this.raycaster.intersectObjects(this.world.placeableMeshes, false);
     if (!hits.length) {
       this.ghost.visible = false;
       return;
@@ -492,27 +594,21 @@ export class PhotoSystem {
       return;
     }
 
-    const isPortalStrip = hit.object.userData.portalStrip !== undefined;
-    const onPortalWall =
-      isPortalStrip ||
-      (hit.point.x > 6.2 &&
-        hit.point.x < 6.6 &&
-        hit.point.z > -0.8 &&
-        hit.point.z < 1.8 &&
-        hit.point.y > 0.1 &&
-        hit.point.y < 3.0);
-    const special = onPortalWall && item.kind === 'corridor' && !this.level.portalOpen;
+    const surface = this.findSurface(hit.object, hit.point);
+    const surfaceId = surface?.id;
+    const special = !!surface && surface.accepts.includes(item.kind) && !surface.isOpen();
 
-    if (special) {
-      const point = new THREE.Vector3(6.415, 1.45, 0.5);
-      const n = new THREE.Vector3(-1, 0, 0);
+    if (special && surface) {
+      const landing = surface.landing;
+      const point = new THREE.Vector3(...landing.point);
+      const n = new THREE.Vector3(...landing.normal);
       this.ghost.position.copy(point);
       this.orientToSurface(this.ghost, n, dir);
-      const s = 2.15 / 0.4;
-      this.ghost.scale.set(s, (2.63 / 0.49), 1);
+      const s = landing.width / 0.4;
+      this.ghost.scale.set(s, landing.height / 0.49, 1);
       (this.ghostOutline.material as THREE.LineBasicMaterial).color.set(0xffc98e);
       (this.ghostGlow.material as THREE.MeshBasicMaterial).opacity = 0.34;
-      this.placement = { special: true, onPortalWall, point, normal: n, object: hit.object };
+      this.placement = { special: true, surfaceId, point, normal: n, object: hit.object };
     } else {
       const point = hit.point.clone().addScaledVector(normal, 0.012);
       this.ghost.position.copy(point);
@@ -521,7 +617,7 @@ export class PhotoSystem {
       this.ghost.scale.set(this.sizeScale, this.sizeScale, 1);
       (this.ghostOutline.material as THREE.LineBasicMaterial).color.set(0xf0c69a);
       (this.ghostGlow.material as THREE.MeshBasicMaterial).opacity = 0.14;
-      this.placement = { special: false, onPortalWall, point, normal, object: hit.object };
+      this.placement = { special: false, surfaceId, point, normal, object: hit.object };
     }
     this.ghost.visible = true;
     // gentle float on the surface
@@ -534,7 +630,9 @@ export class PhotoSystem {
     const item = this.selectedItem;
     if (!item || !this.placement) return 'none';
     if (this.placement.special) {
-      this.startPortal(item);
+      const surface = this.config.surfaces.find((s) => s.id === this.placement?.surfaceId);
+      if (!surface) return 'none';
+      this.startPortal(item, surface);
       return 'portal';
     }
     this.placePlain(item, this.placement.point, this.placement.normal, this.sizeScale);
@@ -578,32 +676,39 @@ export class PhotoSystem {
     mesh.position.copy(from);
     mesh.quaternion.copy(rotation);
     mesh.scale.setScalar(0.5);
-    this.level.group.add(mesh);
+    this.world.group.add(mesh);
     this.printedPhotos.set(mesh, { item, mesh, from, to: point, rotation, surfaceRotation, elapsed: 0 });
   }
 
-  private startPortal(item: PhotoItem) {
+  private startPortal(item: PhotoItem, surface: PortalSurface) {
     const from = this.heldPhoto.getWorldPosition(new THREE.Vector3());
-    const to = new THREE.Vector3(6.415, 1.45, 0.5);
+    const landing = surface.landing;
+    const to = new THREE.Vector3(...landing.point);
     const fromRotation = this.heldPhoto.getWorldQuaternion(new THREE.Quaternion());
-    const toRotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
+    const n = new THREE.Vector3(...landing.normal);
+    const yaw = landing.rotation ?? Math.atan2(n.x, n.z);
+    const toRotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     this.removeSelected();
     this.clearPreview();
     this.placedCount++;
     const group = new THREE.Group();
-    const plane = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.15, 2.63),
-      new THREE.MeshBasicMaterial({
-        map: item.texture,
-        transparent: true,
-        opacity: 1,
-        side: THREE.DoubleSide,
-        toneMapped: false,
-      }),
-    );
+    const material = new THREE.ShaderMaterial({
+      uniforms: {
+        map: { value: item.texture },
+        reveal: { value: 0 },
+        rim: { value: 0 },
+      },
+      vertexShader: IRIS_VERTEX,
+      fragmentShader: IRIS_FRAGMENT,
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(landing.width, landing.height), material);
     group.add(plane);
+    const glowSize = landing.glowSize ?? [landing.width + 0.25, landing.height + 0.37];
     const glow = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.4, 3.0),
+      new THREE.PlaneGeometry(glowSize[0], glowSize[1]),
       new THREE.MeshBasicMaterial({
         color: 0xffd8a0,
         transparent: true,
@@ -618,19 +723,59 @@ export class PhotoSystem {
     group.position.copy(from);
     group.quaternion.copy(fromRotation);
     group.scale.set(0.08, 0.08, 1);
-    this.level.group.add(group);
-    this.portalSequence = { t: 0, opened: false, group, plane, glow, from, to, fromRotation, toRotation };
+    this.world.group.add(group);
+    this.portalSequence = { t: 0, opened: false, group, plane, material, glow, from, to, fromRotation, toRotation, surface };
   }
 
-  /** Called from the game when the player aims at the mirror. */
-  detectMirrorSubject() {
+  /** 取景器里是否对准了某个可拍摄主体（返回最近的一个）。 */
+  detectSubject(): PhotoSubject | null {
     this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.player.camera);
     this.raycaster.far = 12;
-    const hits = this.raycaster.intersectObject(this.level.mirrorGlass, false);
-    return hits.length > 0;
+    let best: PhotoSubject | null = null;
+    let bestDistance = Infinity;
+    for (const subject of this.config.subjects) {
+      const hits = this.raycaster.intersectObject(subject.mesh, false);
+      if (hits.length && hits[0].distance < bestDistance) {
+        bestDistance = hits[0].distance;
+        best = subject;
+      }
+    }
+    return best;
   }
 
   get portalInProgress() {
     return this.portalSequence !== null;
+  }
+
+  /** 释放渲染器与纹理（切换章节时调用）。 */
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const photo of this.printedPhotos.values()) {
+      photo.mesh.removeFromParent();
+      photo.mesh.geometry.dispose();
+      for (const material of new Set(photo.mesh.material)) material.dispose();
+    }
+    this.printedPhotos.clear();
+    this.placedMeshes.length = 0;
+    for (const item of this.items) {
+      item.texture.dispose();
+    }
+    this.items.length = 0;
+    this.ghost.removeFromParent();
+    this.ghostOutline.geometry.dispose();
+    (this.ghostOutline.material as THREE.Material).dispose();
+    this.ghostPlane.geometry.dispose();
+    (this.ghostPlane.material as THREE.Material).dispose();
+    this.ghostGlow.geometry.dispose();
+    (this.ghostGlow.material as THREE.Material).dispose();
+    this.heldPhoto.removeFromParent();
+    this.heldPhoto.geometry.dispose();
+    (this.heldPhoto.material as THREE.Material).dispose();
+    if (this.portalSequence) {
+      this.portalSequence.group.removeFromParent();
+      this.portalSequence = null;
+    }
+    this.captureRenderer.dispose();
   }
 }

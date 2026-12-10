@@ -481,6 +481,30 @@ export class Player {
     return new THREE.Ray(origin, dir);
   }
 
+  /** 从场景里摘掉玩家并释放资源（切换章节时调用）。 */
+  dispose() {
+    this.world.removeBody(this.body);
+    this.mesh.removeFromParent();
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    this.mesh.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (mesh.geometry) geometries.add(mesh.geometry);
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) if (m) materials.add(m);
+    });
+    this.viewModel.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (mesh.geometry) geometries.add(mesh.geometry);
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) if (m) materials.add(m);
+    });
+    for (const g of geometries) g.dispose();
+    for (const m of materials) m.dispose();
+  }
+
   getAimDistance(maxDist: number, objects: THREE.Object3D[]): { obj: THREE.Object3D; point: THREE.Vector3; normal: THREE.Vector3; distance: number } | null {
     this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
     this.raycaster.far = maxDist;

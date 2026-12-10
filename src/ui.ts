@@ -1,4 +1,5 @@
 import type { NarrationLanguage } from './narration';
+import type { EndingScreen } from './chapter';
 
 export interface UIHandlers {
   onStart: () => void;
@@ -9,12 +10,27 @@ export interface UIHandlers {
   onToggleGuide: () => void;
   onNarrationLanguage: (language: NarrationLanguage) => void;
   onStick: (x: number, y: number) => void;
+  onSelectChapter: (index: number) => void;
+  onNextChapter: () => void;
 }
 
 export interface PhotoThumb {
   url: string;
   kind: string;
   number: number;
+  /** 相册里的短标签（例如 '走廊'）。 */
+  tag: string;
+}
+
+/** 章节选择列表里的一项。 */
+export interface ChapterListItem {
+  index: number;
+  num: string;
+  title: string;
+  titleZh: string;
+  unlocked: boolean;
+  completed: boolean;
+  current: boolean;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
@@ -69,6 +85,7 @@ export class UI {
   private startScreen = $('screen-start');
   private pauseScreen = $('screen-pause');
   private endingScreen = $('screen-ending');
+  private completeScreen = $('screen-chapter-complete');
   private titleCard = $('title-card');
   private fadeEl = $('fade');
   private whiteoutEl = $('whiteout');
@@ -78,6 +95,23 @@ export class UI {
   private endTime = $('end-time');
   private endExposures = $('end-exposures');
   private endPlaced = $('end-placed');
+  private endKicker = $('end-kicker');
+  private endTitle = $('end-title');
+  private endLine = $('end-line');
+  private endQuote = $('end-quote');
+  private endButtonLabel = $('end-button-label');
+  private endButtonSub = $('end-button-sub');
+  private chapterNum = $('chapter-num');
+  private chapterName = $('chapter-name');
+  private brandSub = $('brand-sub');
+  private chapterList = $('chapter-list');
+  private ccTitle = $('cc-title');
+  private ccLine = $('cc-line');
+  private ccTime = $('cc-time');
+  private ccExposures = $('cc-exposures');
+  private ccPlaced = $('cc-placed');
+  private ccNextLabel = $('cc-next-label');
+  private ccNextSub = $('cc-next-sub');
   private mobile = $('mobile');
   private mobilePause = $('mobile-pause');
   private mobileRotate = $('mobile-rotate');
@@ -98,6 +132,14 @@ export class UI {
     this.bindButton('btn-restart', () => this.handlers?.onRestart());
     this.bindButton('btn-replay', () => this.handlers?.onRestart());
     this.bindButton('btn-guide', () => this.handlers?.onToggleGuide());
+    this.bindButton('btn-next-chapter', () => this.handlers?.onNextChapter());
+    this.chapterList.addEventListener('click', (e) => {
+      const target = (e.target as HTMLElement).closest<HTMLElement>('[data-chapter-index]');
+      if (!target) return;
+      const index = Number(target.dataset.chapterIndex);
+      if (Number.isNaN(index)) return;
+      this.handlers?.onSelectChapter(index);
+    });
     this.narrationLanguage.addEventListener('change', () => {
       this.handlers?.onNarrationLanguage(this.narrationLanguage.value as NarrationLanguage);
     });
@@ -192,7 +234,13 @@ export class UI {
     this.mobile.classList.add('is-hidden');
   }
 
-  showTitleCard(duration = 3200) {
+  showTitleCard(duration = 3200, title?: string, subtitle?: string) {
+    if (title !== undefined) {
+      this.titleCard.querySelector('span')!.textContent = title;
+    }
+    if (subtitle !== undefined) {
+      this.titleCard.querySelector('em')!.textContent = subtitle;
+    }
     this.titleCard.style.display = 'flex';
     // force layout so the opacity transition is preserved
     void this.titleCard.offsetWidth;
@@ -234,14 +282,83 @@ export class UI {
     if (this.isTouch) this.mobile.classList.remove('is-hidden');
   }
 
-  showEnding(opts: { time: string; exposures: number; placed: number }) {
+  showEnding(opts: { time: string; exposures: number; placed: number; screen?: EndingScreen }) {
     this.endTime.textContent = opts.time;
     this.endExposures.textContent = String(opts.exposures).padStart(2, '0');
     this.endPlaced.textContent = String(opts.placed).padStart(2, '0');
+    const copy = opts.screen;
+    if (copy) {
+      this.endKicker.textContent = copy.kicker;
+      this.endTitle.innerHTML = copy.title;
+      this.endLine.innerHTML = copy.line;
+      this.endQuote.innerHTML = copy.quote;
+      this.endButtonLabel.textContent = copy.button;
+      this.endButtonSub.textContent = copy.buttonSub;
+    }
     this.endingScreen.classList.remove('is-hidden');
     this.hud.classList.add('is-hidden');
     this.mobile.classList.add('is-hidden');
     this.titleCard.classList.remove('is-active');
+  }
+
+  /* --------------------------- chapters --------------------------- */
+
+  setChapter(num: string, name: string, sub?: string) {
+    this.chapterNum.textContent = num;
+    this.chapterName.textContent = name;
+    if (sub) this.brandSub.textContent = sub;
+  }
+
+  renderChapterList(items: ChapterListItem[]) {
+    this.chapterList.innerHTML = '';
+    for (const item of items) {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chapter-item';
+      btn.dataset.chapterIndex = String(item.index);
+      btn.disabled = !item.unlocked;
+      if (item.completed) btn.classList.add('is-done');
+      if (item.current) btn.classList.add('is-current');
+      const num = document.createElement('span');
+      num.className = 'ci-num';
+      num.textContent = item.num;
+      const name = document.createElement('span');
+      name.className = 'ci-name';
+      name.textContent = item.title;
+      const zh = document.createElement('span');
+      zh.className = 'ci-zh';
+      zh.textContent = item.titleZh;
+      btn.append(num, name, zh);
+      li.appendChild(btn);
+      this.chapterList.appendChild(li);
+    }
+  }
+
+  showChapterComplete(opts: {
+    title: string;
+    line: string;
+    time: string;
+    exposures: number;
+    placed: number;
+    button: string;
+    buttonSub: string;
+  }) {
+    this.ccTitle.textContent = opts.title;
+    this.ccLine.innerHTML = opts.line;
+    this.ccTime.textContent = opts.time;
+    this.ccExposures.textContent = String(opts.exposures).padStart(2, '0');
+    this.ccPlaced.textContent = String(opts.placed).padStart(2, '0');
+    this.ccNextLabel.textContent = opts.button;
+    this.ccNextSub.textContent = opts.buttonSub;
+    this.completeScreen.classList.remove('is-hidden');
+    this.hud.classList.add('is-hidden');
+    this.mobile.classList.add('is-hidden');
+    this.titleCard.classList.remove('is-active');
+  }
+
+  hideChapterComplete() {
+    this.completeScreen.classList.add('is-hidden');
   }
 
   /* --------------------------- HUD --------------------------- */
@@ -354,7 +471,7 @@ export class UI {
         btn.appendChild(num);
         const tag = document.createElement('span');
         tag.className = 'sp-tag';
-        tag.textContent = t.kind === 'corridor' ? '走廊' : '普通';
+        tag.textContent = t.tag ?? '普通';
         btn.appendChild(tag);
         container.appendChild(btn);
         if (!small && i === selected) {

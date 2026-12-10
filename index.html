@@ -24,13 +24,13 @@
             <div class="brand-mark">LF</div>
             <div class="brand-copy">
               <strong>LIMINAL FRAME</strong>
-              <span>ROOM 043 / 03:14</span>
+              <span id="brand-sub">ROOM 043 / 03:14</span>
             </div>
           </div>
 
           <div class="chapter">
-            <span class="chapter-num">CHAPTER I</span>
-            <span class="chapter-name">THE MISSING EXIT</span>
+            <span class="chapter-num" id="chapter-num">CHAPTER I</span>
+            <span class="chapter-name" id="chapter-name">THE MISSING EXIT</span>
           </div>
 
           <div class="hud-meta">
@@ -158,6 +158,10 @@
             <span class="start-note-line"></span>
             <p>You have a camera. The room has an exit.<br />They are not in the same place.</p>
           </div>
+          <div class="chapter-select">
+            <h3>CHAPTERS</h3>
+            <ul class="chapter-list" id="chapter-list"></ul>
+          </div>
         </div>
 
         <aside class="start-side">
@@ -222,20 +226,38 @@
       <div id="screen-ending" class="screen ending is-hidden">
         <div class="ending-light"></div>
         <div class="ending-content">
-          <span class="ending-kicker">ROOM 043 — NO LONGER FOUND</span>
-          <h2 class="ending-title">THE MISSING<br /><i>EXIT</i></h2>
-          <p class="ending-line">You did not find the way out.<br />You made one.</p>
+          <span class="ending-kicker" id="end-kicker">ROOM 043 — NO LONGER FOUND</span>
+          <h2 class="ending-title" id="end-title">THE MISSING<br /><i>EXIT</i></h2>
+          <p class="ending-line" id="end-line">You did not find the way out.<br />You made one.</p>
           <div class="ending-stats">
             <div><span>TIME IN ROOM</span><b id="end-time">00:00</b></div>
             <div><span>EXPOSURES</span><b id="end-exposures">0</b></div>
             <div><span>PHOTOGRAPHS PLACED</span><b id="end-placed">0</b></div>
           </div>
-          <p class="ending-quote">“THE WORLD IS NOT WHAT YOU SEE.<br />IT IS WHAT YOU PUT ON THE WALL.”</p>
+          <p class="ending-quote" id="end-quote">“THE WORLD IS NOT WHAT YOU SEE.<br />IT IS WHAT YOU PUT ON THE WALL.”</p>
           <button id="btn-replay" class="btn-primary" type="button">
-            <span class="btn-label">RETURN TO ROOM 043</span>
-            <span class="btn-sub">it will not be exactly the same</span>
+            <span class="btn-label" id="end-button-label">RETURN TO ROOM 043</span>
+            <span class="btn-sub" id="end-button-sub">it will not be exactly the same</span>
           </button>
           <span class="ending-sig">LIMINAL FRAME — A POSTCARD FROM ELSEWHERE</span>
+        </div>
+      </div>
+
+      <div id="screen-chapter-complete" class="screen chapter-complete is-hidden">
+        <div class="cc-panel">
+          <span class="cc-kicker">CHAPTER COMPLETE</span>
+          <h2 class="cc-title" id="cc-title">THE MISSING EXIT</h2>
+          <p class="cc-line" id="cc-line">The room lets you go.</p>
+          <div class="cc-stats">
+            <div><span>TIME IN ROOM</span><b id="cc-time">00:00</b></div>
+            <div><span>EXPOSURES</span><b id="cc-exposures">0</b></div>
+            <div><span>PHOTOGRAPHS PLACED</span><b id="cc-placed">0</b></div>
+          </div>
+          <button id="btn-next-chapter" class="btn-primary" type="button">
+            <span class="btn-label" id="cc-next-label">继续</span>
+            <span class="btn-sub" id="cc-next-sub">NEXT CHAPTER</span>
+          </button>
+          <span class="cc-sig">LIMINAL FRAME</span>
         </div>
       </div>
 

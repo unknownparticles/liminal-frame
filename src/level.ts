@@ -1,137 +1,73 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createMaterials, boxGeo, planeGeo, setShadow, type Materials } from './materials';
-import { chalkTexture, dotTexture } from './textures';
-
-export interface Prop {
-  id: string;
-  mesh: THREE.Group;
-  body: CANNON.Body;
-  grabbable: boolean;
-  mass: number;
-  name: string;
-}
-
-export interface Interactable {
-  id: string;
-  meshes: THREE.Object3D[];
-  label: string;
-  key: string;
-  enabled: boolean;
-  onInteract?: () => void;
-}
-
-interface DoorAnim {
-  pivot: THREE.Group;
-  body: CANNON.Body;
-  closed: number;
-  open: number;
-  target: number;
-  speed: number;
-  angle: number;
-}
+import { WorldBase, type LightSpec } from './world-base';
+import { chalkTexture } from './textures';
+import type { Interactable, PhotoSubject, PortalSurface, Prop, SightDefinition } from './chapter';
 
 const V = (x: number, y: number, z: number) => new CANNON.Vec3(x, y, z);
 
-export class Level {
-  readonly scene = new THREE.Scene();
-  readonly world = new CANNON.World({ gravity: new CANNON.Vec3(0, -19.6, 0) });
-  readonly group = new THREE.Group();
-  readonly mats: Materials;
-  readonly matStatic = new CANNON.Material('static');
-  readonly matProp = new CANNON.Material('prop');
-  readonly matPlayer = new CANNON.Material('player');
-
-  props: Prop[] = [];
-  propMeshes: THREE.Object3D[] = [];
-  interactables: Interactable[] = [];
-  placeableMeshes: THREE.Object3D[] = [];
-  portalPlugMeshes: THREE.Mesh[] = [];
-  dust: THREE.Points | null = null;
-
-  cameraPickup!: THREE.Group;
-  cameraPickupBase = new THREE.Vector3();
+/**
+ * 第一章：ROOM 043 — 失真的出口。
+ *
+ * 世界本身继承 `WorldBase`（通用搭建能力 + 可复用预制件），
+ * 这一层只负责「这一章的房间长什么样」，机制全部走预制件。
+ */
+export class Level extends WorldBase {
   mirrorGlass!: THREE.Mesh;
   mirrorFrame!: THREE.Group;
-  portalBody: CANNON.Body | null = null;
-  portalOpen = false;
-  portalOpenTime = -1;
-  portalFlash = 0;
-  portalRing: THREE.Mesh | null = null;
-  portalLight!: THREE.PointLight;
+  staffDoorMesh!: THREE.Mesh;
 
-  bridge!: THREE.Group;
-  bridgeBody: CANNON.Body | null = null;
-  bridgeFormed = false;
-  bridgeTime = 0;
-  bridgeGlow!: THREE.Mesh;
-
+  /** 观测镜相关（第一章的具体坐标）。 */
   sightPos = new THREE.Vector3(14.8, 2.9, 6.8);
   sightTarget = new THREE.Vector3(18.83, 2.9, -1.57);
   sightAnchor = new THREE.Vector3(14.8, 0, 6.8);
-  markerA!: THREE.Mesh;
-  markerB!: THREE.Mesh;
   markerTips: THREE.Mesh[] = [];
-  sightGroup!: THREE.Group;
 
-  exitOpened = false;
-  exitDoorPivot!: THREE.Group;
-  exitDoorBody: CANNON.Body | null = null;
-  private exitGlow!: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  private exitLight!: THREE.PointLight;
-  private exitPanels!: { left: THREE.Mesh; right: THREE.Mesh; ceiling: THREE.Mesh };
-  staffDoorMesh!: THREE.Mesh;
+  /** 可拍摄主体（铜框镜子）。 */
+  photoSubject!: PhotoSubject;
+  /** 传送面（EXIT 牌下的胶带墙）。 */
+  portalSurface!: PortalSurface;
 
-  loopDoorPivot!: THREE.Group;
-  loopDoorBody: CANNON.Body | null = null;
-  loopDoor2Pivot!: THREE.Group;
-  loopDoor2Body: CANNON.Body | null = null;
-  loopDoorOpen = false;
-  loopDoor2Open = false;
-
-  private doors: DoorAnim[] = [];
-  private staticBoxes: THREE.Mesh<THREE.BoxGeometry, THREE.Material>[] = [];
-  private exitDoorBacking!: THREE.Mesh;
-  private flickerLights: { light: THREE.Light; base: number; seed: number }[] = [];
-  private animatedProps: { mesh: THREE.Group; base: THREE.Vector3; phase: number; amp: number }[] = [];
-  private dustSeeds: Float32Array | null = null;
-  private dustBase: Float32Array | null = null;
-  private time = 0;
-
-  // reusable
-  private raycaster = new THREE.Raycaster();
+  private bridgeHandle!: ReturnType<WorldBase['createBridge']>;
+  private exitHandle!: ReturnType<WorldBase['createExitDoor']>;
+  private loopHandle!: ReturnType<WorldBase['createLoopDoor']>;
+  private sightDefinition!: SightDefinition;
 
   constructor() {
-    this.mats = createMaterials();
-    this.world.broadphase = new CANNON.SAPBroadphase(this.world);
-    (this.world.solver as CANNON.GSSolver).iterations = 14;
-    this.world.allowSleep = true;
-    this.world.defaultContactMaterial.friction = 0.4;
-    this.world.defaultContactMaterial.restitution = 0;
-    this.world.addContactMaterial(
-      new CANNON.ContactMaterial(this.matStatic, this.matProp, { friction: 0.55, restitution: 0.02 }),
-    );
-    this.world.addContactMaterial(
-      new CANNON.ContactMaterial(this.matProp, this.matProp, { friction: 0.5, restitution: 0.02 }),
-    );
-    this.world.addContactMaterial(
-      // The player controller already accelerates and brakes horizontal motion.
-      new CANNON.ContactMaterial(this.matPlayer, this.matStatic, { friction: 0, restitution: 0 }),
-    );
-    this.world.addContactMaterial(
-      new CANNON.ContactMaterial(this.matPlayer, this.matProp, { friction: 0, restitution: 0 }),
-    );
-
-    this.scene.background = new THREE.Color(0x0c0b0a);
-    this.scene.fog = new THREE.FogExp2(0x6c6558, 0.0125);
-    this.scene.add(this.group);
-
+    super();
     this.build();
   }
 
   /* ------------------------------------------------------------------ */
-  /*  build                                                             */
+  /*  状态                                                                */
+  /* ------------------------------------------------------------------ */
+
+  get portalOpen() {
+    return this.portalSurface.isOpen();
+  }
+
+  get bridgeFormed() {
+    return this.bridgeHandle.formed;
+  }
+
+  get exitOpened() {
+    return this.exitHandle.opened;
+  }
+
+  get loopDoorOpen() {
+    return this.loopHandle.open;
+  }
+
+  get loopDoor2Open() {
+    return this.loopHandle.open2;
+  }
+
+  get cameraPickupBase() {
+    return this.cameraPickup?.base ?? new THREE.Vector3();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  build                                                               */
   /* ------------------------------------------------------------------ */
 
   private build() {
@@ -147,175 +83,7 @@ export class Level {
     this.batchStaticBoxes();
   }
 
-  /* ---------------------------- helpers ---------------------------- */
-
-  private staticBody(shape: CANNON.Shape, x: number, y: number, z: number, rotY = 0) {
-    const body = new CANNON.Body({ mass: 0, material: this.matStatic, shape });
-    body.position.set(x, y, z);
-    if (rotY) body.quaternion.setFromEuler(0, rotY, 0);
-    body.aabbNeedsUpdate = true;
-    body.updateAABB();
-    this.world.addBody(body);
-    return body;
-  }
-
-  private addBox(
-    w: number,
-    h: number,
-    d: number,
-    x: number,
-    y: number,
-    z: number,
-    material: THREE.Material,
-    opts: {
-      rotY?: number;
-      tile?: number;
-      collider?: boolean;
-      cast?: boolean;
-      receive?: boolean;
-      placeable?: boolean;
-      group?: THREE.Group;
-      name?: string;
-      movable?: boolean;
-    } = {},
-  ) {
-    const mesh = new THREE.Mesh(boxGeo(w, h, d, opts.tile ?? 2.2), material);
-    mesh.position.set(x, y, z);
-    if (opts.rotY) mesh.rotation.y = opts.rotY;
-    mesh.castShadow = opts.cast ?? false;
-    mesh.receiveShadow = opts.receive ?? true;
-    if (opts.name) mesh.name = opts.name;
-    (opts.group ?? this.group).add(mesh);
-    if (!opts.movable && !material.transparent) this.staticBoxes.push(mesh);
-    if (opts.collider !== false) {
-      this.staticBody(new CANNON.Box(V(w / 2, h / 2, d / 2)), x, y, z, opts.rotY ?? 0);
-    }
-    if (opts.placeable !== false) {
-      this.placeableMeshes.push(mesh);
-    }
-    return mesh;
-  }
-
-  private batchStaticBoxes() {
-    this.group.updateMatrixWorld(true);
-    const batches = new Map<string, typeof this.staticBoxes>();
-    for (const mesh of this.staticBoxes) {
-      const { elements } = mesh.matrixWorld;
-      const cell = Math.floor((elements[12] + 7) / 8);
-      const key = `${cell}/${mesh.material.id}/${mesh.castShadow}/${mesh.receiveShadow}`;
-      const batch = batches.get(key);
-      if (batch) batch.push(mesh);
-      else batches.set(key, [mesh]);
-    }
-    for (const meshes of batches.values()) {
-      if (meshes.length < 2) continue;
-      const parts = meshes.map(mesh => mesh.geometry.clone().applyMatrix4(mesh.matrixWorld));
-      const geometry = mergeGeometries(parts);
-      for (const part of parts) part.dispose();
-      if (!geometry) continue;
-      const first = meshes[0];
-      const merged = new THREE.Mesh(geometry, first.material);
-      merged.castShadow = first.castShadow;
-      merged.receiveShadow = first.receiveShadow;
-      this.group.add(merged);
-      // Keep the original surfaces as raycast targets for interaction and photographs.
-      for (const mesh of meshes) mesh.visible = false;
-    }
-    this.staticBoxes.length = 0;
-  }
-
-  private addColliderOnly(w: number, h: number, d: number, x: number, y: number, z: number) {
-    this.staticBody(new CANNON.Box(V(w / 2, h / 2, d / 2)), x, y, z);
-  }
-
-  private addPlane(
-    w: number,
-    h: number,
-    x: number,
-    y: number,
-    z: number,
-    rotX: number,
-    rotY: number,
-    material: THREE.Material,
-    tile = 2.2,
-  ) {
-    const mesh = new THREE.Mesh(planeGeo(w, h, tile), material);
-    mesh.position.set(x, y, z);
-    mesh.rotation.set(rotX, rotY, 0);
-    mesh.receiveShadow = true;
-    this.group.add(mesh);
-    return mesh;
-  }
-
-  private textTexture(text: string, opts: { w?: number; h?: number; color?: string; bg?: string; size?: number; font?: string } = {}) {
-    const w = opts.w ?? 512;
-    const h = opts.h ?? 128;
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext('2d')!;
-    if (opts.bg) {
-      ctx.fillStyle = opts.bg;
-      ctx.fillRect(0, 0, w, h);
-    }
-    ctx.fillStyle = opts.color ?? '#e8dfcd';
-    ctx.font = opts.font ?? `${opts.size ?? 46}px "SFMono-Regular", "Courier New", monospace`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, w / 2, h / 2 + 2);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
-    return t;
-  }
-
-  private addSign(
-    texture: THREE.Texture,
-    w: number,
-    h: number,
-    x: number,
-    y: number,
-    z: number,
-    rotY = 0,
-    opts: { label?: string; emissive?: boolean; bg?: THREE.Material } = {},
-  ) {
-    const g = new THREE.Group();
-    if (opts.bg) {
-      const back = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, h + 0.04, 0.025), opts.bg);
-      g.add(back);
-    }
-    const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, h),
-      new THREE.MeshBasicMaterial({ map: texture, transparent: true }),
-    );
-    mesh.position.z = 0.016;
-    g.add(mesh);
-    g.position.set(x, y, z);
-    g.rotation.y = rotY;
-    this.group.add(g);
-    return g;
-  }
-
-  private addSconce(x: number, y: number, z: number, rotY: number, color = 0xffd3a0, intensity = 6) {
-    const g = new THREE.Group();
-    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.16), this.mats.brass);
-    bracket.position.z = 0.08;
-    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.22, 16, 1, true), this.mats.brass);
-    shade.position.set(0, 0.05, 0.18);
-    shade.rotation.x = Math.PI / 2;
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), this.mats.lampWarm);
-    bulb.position.set(0, 0.04, 0.24);
-    g.add(bracket, shade, bulb);
-    g.position.set(x, y, z);
-    g.rotation.y = rotY;
-    this.group.add(g);
-    const light = new THREE.PointLight(color, intensity, 5, 1.8);
-    light.position.set(x, y, z);
-    this.group.add(light);
-    return light;
-  }
-
-  /* --------------------------- hotel room --------------------------- */
+  /* ---------------------------- hotel room ---------------------------- */
 
   private buildHotelRoom() {
     const m = this.mats;
@@ -431,7 +199,7 @@ export class Level {
     windowWash.position.set(-6.1, 2.1, -2.0);
     windowWash.target.position.set(1.5, 0.3, 1.4);
     windowWash.castShadow = false;
-    this.scene.add(windowWash, windowWash.target);
+    this.group.add(windowWash, windowWash.target);
     // a little dead plant on the sill
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.14, 12), m.redPaint);
     pot.position.set(-6.3, 1.16, -2.62);
@@ -728,68 +496,21 @@ export class Level {
   }
 
   private buildMirrorFrame() {
-    const m = this.mats;
-    const g = new THREE.Group();
-    const frameMat = m.brass;
-    const w = 1.72;
-    const h = 2.9;
-    const cx = -2.5;
-    const cy = 1.62;
-    const z = -4.97;
-    const t = 0.11;
-    // frame bars
-    const bars: [number, number, number, number, number, number][] = [
-      [t, h, 0.09, cx - w / 2, cy, z],
-      [t, h, 0.09, cx + w / 2, cy, z],
-      [w + t, t, 0.09, cx, cy + h / 2, z],
-      [w + t, t * 0.8, 0.09, cx, cy - h / 2, z],
-    ];
-    for (const [bw, bh, bd, x, y, zz] of bars) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), frameMat);
-      bar.position.set(x, y, zz);
-      bar.castShadow = true;
-      g.add(bar);
-    }
-    // inner lip
-    const lip = new THREE.Mesh(new THREE.BoxGeometry(w - t, 0.035, 0.1), m.woodDark);
-    lip.position.set(cx, cy + h / 2 - 0.06, z + 0.005);
-    g.add(lip);
-    this.group.add(g);
-    this.mirrorFrame = g;
-
-    // glass
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(w - t, h - t), m.glass);
-    glass.position.set(cx, cy, z + 0.02);
-    glass.material = m.glass.clone();
-    const glassMat = glass.material as THREE.MeshPhysicalMaterial;
-    glassMat.transmission = 0;
-    glassMat.opacity = 0.14;
-    glassMat.roughness = 0.12;
-    glassMat.metalness = 0.35;
-    glassMat.color = new THREE.Color(0xa8b8ac);
-    this.group.add(glass);
-    this.mirrorGlass = glass;
-
-    // smudges / dust specks on the glass
-    for (let i = 0; i < 14; i++) {
-      const s = new THREE.Mesh(
-        new THREE.CircleGeometry(0.012 + Math.random() * 0.03, 6),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.06 }),
-      );
-      s.position.set(cx + (Math.random() - 0.5) * 1.3, 0.35 + Math.random() * 2.4, z + 0.025);
-      this.group.add(s);
-    }
-
-    // plaque
-    const plaqueTex = this.textTexture('SERVICE MIRROR 043', {
-      w: 512,
-      h: 96,
-      color: '#3c3325',
-      bg: '#c7b58f',
-      size: 34,
-      font: '34px "Times New Roman", serif',
+    const mirror = this.createMirrorSubject({
+      id: 'mirror',
+      center: [-2.5, 1.62, -4.97],
+      width: 1.72,
+      height: 2.9,
+      plaque: { text: 'SERVICE MIRROR 043', y: 0.3 },
+      kind: 'corridor',
+      label: 'THE CORRIDOR',
+      subjectText: '发现异常走廊',
+      captureHint: '按 E 拍下走廊',
+      smudges: { count: 14, xSpread: 1.3, yMin: 0.35, ySpan: 2.4 },
     });
-    this.addSign(plaqueTex, 0.42, 0.08, -2.5, 0.3, -4.88, 0, { bg: m.brass });
+    this.mirrorFrame = mirror.group;
+    this.mirrorGlass = mirror.glass;
+    this.photoSubject = mirror.subject;
   }
 
   private buildWallDetails() {
@@ -993,128 +714,38 @@ export class Level {
   /* --------------------------- portal plug --------------------------- */
 
   private buildPortalWall() {
-    const m = this.mats;
-    const wallpaperStrip = m.wall.clone();
-    const strips = 12;
-    const totalZ = 2.4;
-    const height = 2.9;
-    const centerY = 1.45;
-    const stripW = totalZ / strips;
-    const x = 6.47;
-    for (let i = 0; i < strips; i++) {
-      const z = -0.7 + stripW * (i + 0.5);
-      const geo = boxGeo(0.05, height, stripW, 2.2);
-      const mesh = new THREE.Mesh(geo, wallpaperStrip);
-      mesh.position.set(x, centerY, z);
-      mesh.castShadow = false;
-      mesh.receiveShadow = true;
-      mesh.userData.portalStrip = i;
-      mesh.userData.basePos = mesh.position.clone();
-      this.group.add(mesh);
-      this.portalPlugMeshes.push(mesh);
-      this.placeableMeshes.push(mesh);
-    }
-    this.portalBody = this.staticBody(
-      new CANNON.Box(V(0.1, height / 2, totalZ / 2)),
-      x,
-      centerY,
-      0.5,
-    );
-
-    // reveal frame: thin brass threshold and a light that wakes up on opening
-    this.portalLight = new THREE.PointLight(0xffc78f, 0, 7, 1.8);
-    this.portalLight.position.set(8.0, 2.2, 0.5);
-    this.group.add(this.portalLight);
-
-    const frame = new THREE.Group();
-    const t = 0.055;
-    const frameMat = m.brass;
-    const left = new THREE.Mesh(new THREE.BoxGeometry(0.09, height, t), frameMat);
-    left.position.set(6.42, centerY, -0.7 - t / 2);
-    const right = new THREE.Mesh(new THREE.BoxGeometry(0.09, height, t), frameMat);
-    right.position.set(6.42, centerY, 1.7 + t / 2);
-    const top = new THREE.Mesh(new THREE.BoxGeometry(0.09, t, 2.4 + t * 2), frameMat);
-    top.position.set(6.42, height, 0.5);
-    frame.add(left, right, top);
-    frame.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (mesh.isMesh) mesh.castShadow = false;
+    this.portalSurface = this.createPortalSurface({
+      id: 'portal',
+      accepts: ['corridor'],
+      center: [6.47, 1.45, 0.5],
+      width: 2.4,
+      height: 2.9,
+      normal: [-1, 0, 0],
+      region: { min: [6.2, 0.1, -0.8], max: [6.6, 3.0, 1.8] },
+      landingPoint: [6.415, 1.45, 0.5],
+      landingWidth: 2.15,
+      landingHeight: 2.63,
+      frameOffset: -0.05,
+      lightPosition: [8.0, 2.2, 0.5],
+      ringPosition: [6.38, 1.45, 0.5],
+      bodyHalf: [0.1, 1.45, 1.2],
+      prompt: '贴上走廊照片，打开通道',
+      rejectPrompt: '请选中「走廊」照片',
     });
-    this.group.add(frame);
-    (frame as THREE.Group).visible = true;
   }
 
   /* --------------------------- loop door --------------------------- */
 
   private buildLoopDoor() {
-    const m = this.mats;
-    // vestibule behind the south door
-    this.addBox(0.2, 3.35, 1.7, 0.66, 1.675, 6.0, m.wallCool, { tile: 2, collider: false });
-    this.addBox(0.2, 3.35, 1.7, 2.94, 1.675, 6.0, m.wallCool, { tile: 2, collider: false });
-    this.addBox(2.5, 3.35, 0.2, 1.8, 1.675, 6.86, m.wallCool, { tile: 2, collider: false });
-    this.addBox(2.5, 0.16, 1.8, 1.8, 3.34, 6.0, m.ceiling, { tile: 2, collider: false });
-    this.addBox(2.5, 0.2, 1.8, 1.8, -0.05, 6.0, m.carpet, { tile: 1.5, collider: false });
-    // keep the player inside the room until the door is actually opened
-    this.addColliderOnly(0.16, 3.35, 1.7, 1.76, 1.675, 6.05);
-    // little ceiling lamp in the vestibule
-    const vlight = new THREE.PointLight(0xffb979, 2.2, 2.5, 1.8);
-    vlight.position.set(1.8, 2.6, 6.2);
-    this.group.add(vlight);
-
-    // first door, hinged at x=1.27
-    const mkDoor = (hingeX: number, hingeZ: number, dir: 1, color: THREE.Material, w = 1.04) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(hingeX, 0, hingeZ);
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(w, 2.16, 0.07), color);
-      panel.position.set(dir * (w / 2), 1.08, 0);
-      panel.castShadow = true;
-      panel.receiveShadow = true;
-      // panels & handle
-      const inset = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, 0.62, 0.01), m.woodDark);
-      inset.position.set(dir * (w / 2), 1.5, -0.045);
-      const inset2 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, 0.62, 0.01), m.woodDark);
-      inset2.position.set(dir * (w / 2), 0.7, -0.045);
-      const handle = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), m.brass);
-      handle.position.set(dir * (w - 0.12), 1.03, -0.08);
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.04, 0.02), m.brass);
-      plate.position.set(dir * (w - 0.12), 1.03, -0.06);
-      pivot.add(panel, inset, inset2, handle, plate);
-      this.group.add(pivot);
-      return pivot;
-    };
-
-    this.loopDoorPivot = mkDoor(1.27, 5.08, 1, m.greenPaint, 1.04);
-    this.loopDoorBody = this.staticBody(new CANNON.Box(V(0.52, 1.08, 0.06)), 1.8, 1.08, 5.08);
-    this.loopDoor2Pivot = mkDoor(1.27, 6.78, 1, m.redPaint, 1.04);
-    this.loopDoor2Body = this.staticBody(new CANNON.Box(V(0.52, 1.08, 0.06)), 1.8, 1.08, 6.78);
-    this.loopDoor2Pivot.visible = true;
-    this.doors.push({
-      pivot: this.loopDoorPivot,
-      body: this.loopDoorBody,
-      closed: 0,
-      open: -1.52,
-      target: 0,
-      speed: 3.2,
-      angle: 0,
+    this.loopHandle = this.createLoopDoor({
+      hinge: [1.27, 5.08],
+      hinge2: [1.27, 6.78],
+      width: 1.04,
+      vestibule: { min: [0.66, 0, 5.15], max: [2.94, 3.35, 6.86] },
+      interactableId: 'loopdoor',
+      interactableId2: 'loopdoor2',
+      label: '打开门',
     });
-    this.doors.push({
-      pivot: this.loopDoor2Pivot,
-      body: this.loopDoor2Body,
-      closed: 0,
-      open: 1.52,
-      target: 0,
-      speed: 3.2,
-      angle: 0,
-    });
-
-    // door frame
-    for (const [x, w] of [
-      [1.24, 0.08],
-      [2.36, 0.08],
-    ] as [number, number][]) {
-      this.addBox(w, 2.3, 0.12, x, 1.15, 5.11, m.woodDark, { collider: false, placeable: false, tile: 0.8 });
-    }
-    this.addBox(1.2, 0.09, 0.12, 1.8, 2.3, 5.11, m.woodDark, { collider: false, placeable: false, tile: 0.8 });
   }
 
   /* --------------------------- corridor --------------------------- */
@@ -1448,30 +1079,13 @@ export class Level {
     this.buildBridge();
 
     // markers, tags
-    const markerGeo = new THREE.CylinderGeometry(0.022, 0.03, 0.35, 8);
-    const markerMat = new THREE.MeshStandardMaterial({
-      color: 0xc9a46a,
-      metalness: 0.9,
-      roughness: 0.3,
-      emissive: 0x3a2208,
-      emissiveIntensity: 0.4,
+    const markers = this.createSightMarkers({
+      a: [17.42, 2.725, 1.4],
+      b: [18.85, 2.725, -1.57],
+      tags: ['A', 'B'],
     });
-    this.markerA = new THREE.Mesh(markerGeo, markerMat);
-    this.markerA.position.set(17.42, 2.725, 1.4);
-    this.markerB = new THREE.Mesh(markerGeo, markerMat);
-    this.markerB.position.set(18.85, 2.725, -1.57);
-    this.group.add(this.markerA, this.markerB);
-    for (const pos of [this.markerA, this.markerB]) {
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), m.lampWarm);
-      tip.position.copy(pos.position).add(new THREE.Vector3(0, 0.18, 0));
-      this.group.add(tip);
-      this.markerTips.push(tip);
-    }
-    // tags beneath the markers
-    const tagA = this.textTexture('A', { w: 64, h: 64, color: '#20180e', bg: '#c9a46a', size: 40 });
-    const tagB = this.textTexture('B', { w: 64, h: 64, color: '#20180e', bg: '#c9a46a', size: 40 });
-    this.addSign(tagA, 0.1, 0.1, 17.42, 2.52, 1.48, 0);
-    this.addSign(tagB, 0.1, 0.1, 18.85, 2.52, -1.49, 0);
+    this.markerTips = markers.tips;
+    this.sightDefinition.markerTips = markers.tips;
 
     // exit door + frame
     this.buildExitDoor();
@@ -1553,233 +1167,37 @@ export class Level {
   }
 
   private buildSight(platTop: number) {
-    const m = this.mats;
-    const g = new THREE.Group();
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.12, 18), m.iron);
-    base.position.set(0, 0.06, 0);
-    g.add(base);
-    // three legs
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + 0.5;
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.022, 1.7, 6), m.brass);
-      leg.position.set(Math.cos(a) * 0.22, 0.9, Math.sin(a) * 0.22);
-      leg.rotation.z = Math.cos(a) * 0.16;
-      leg.rotation.x = -Math.sin(a) * 0.16;
-      g.add(leg);
-    }
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 1.55, 10), m.brass);
-    post.position.set(0, 1.03, 0);
-    g.add(post);
-    // sight body
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.62), m.iron);
-    body.position.set(0, 1.78, 0);
-    g.add(body);
-    const eye = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.08, 16), m.black);
-    eye.rotation.x = Math.PI / 2;
-    eye.position.set(0, 1.8, 0.33);
-    g.add(eye);
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.07, 0.14, 18), m.brass);
-    lens.rotation.x = Math.PI / 2;
-    lens.position.set(0, 1.78, -0.38);
-    g.add(lens);
-    const lensGlass = new THREE.Mesh(new THREE.CircleGeometry(0.062, 18), m.lampCool);
-    lensGlass.position.set(0, 1.78, -0.451);
-    lensGlass.rotation.y = Math.PI;
-    g.add(lensGlass);
-    // sight tube pointing at the stairs
-    const dir = new THREE.Vector3().subVectors(this.sightTarget, this.sightPos);
-    g.rotation.y = Math.atan2(dir.x, dir.z) + Math.PI;
-    this.sightAnchor.y = platTop;
-    g.position.copy(this.sightAnchor);
-    this.group.add(g);
-    this.sightGroup = g;
-
-    // plaque on the tripod
-    const plaqueTex = this.textTexture('PARALLAX SIGHT  /  DO NOT ADJUST', {
-      w: 768,
-      h: 96,
-      color: '#3c3325',
-      bg: '#c7b58f',
-      size: 28,
+    this.sightAnchor.set(14.8, platTop, 6.8);
+    const sight = this.createSight({
+      id: 'sight',
+      anchor: [this.sightAnchor.x, this.sightAnchor.y, this.sightAnchor.z],
+      eye: [this.sightPos.x, this.sightPos.y, this.sightPos.z],
+      target: [this.sightTarget.x, this.sightTarget.y, this.sightTarget.z],
+      label: '使用观测镜',
+      plaque: { text: 'PARALLAX SIGHT  /  DO NOT ADJUST' },
     });
-    this.addSign(plaqueTex, 0.62, 0.08, this.sightAnchor.x, platTop + 1.28, this.sightAnchor.z + 0.26, 0.0, {
-      bg: m.brass,
-    });
-    // small lamp on sight to make it discoverable
-    const glow = new THREE.PointLight(0xffd7a0, 2.4, 2.6, 2);
-    glow.position.set(this.sightAnchor.x, platTop + 1.8, this.sightAnchor.z + 0.4);
-    this.group.add(glow);
-    this.flickerLights.push({ light: glow, base: 2.4, seed: 30.2 });
+    this.sightDefinition = sight.definition;
   }
 
   private buildBridge() {
-    const m = this.mats;
-    const a = new THREE.Vector3(17.42, 2.55, 1.4);
-    const b = new THREE.Vector3(18.85, 2.55, -1.57);
-    const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
-    const len = a.distanceTo(b);
-    const angle = Math.atan2(-(b.z - a.z), b.x - a.x);
-    const g = new THREE.Group();
-    const deckMat = new THREE.MeshStandardMaterial({
-      color: 0xe5d9bf,
-      roughness: 0.45,
-      metalness: 0.1,
-      emissive: 0x8a5a2a,
-      emissiveIntensity: 0.0,
-      transparent: true,
-      opacity: 0,
+    this.bridgeHandle = this.createBridge({
+      a: [17.42, 2.55, 1.4],
+      b: [18.85, 2.55, -1.57],
+      width: 1.25,
+      bodyHalfWidth: 0.63,
     });
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(len, 0.11, 1.25), deckMat);
-    deck.position.y = -0.055;
-    g.add(deck);
-    const edgeMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xffd9a0).multiplyScalar(1.8),
-      transparent: true,
-      opacity: 0,
-    });
-    for (const s of [-1, 1]) {
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(len, 0.03, 0.025), edgeMat);
-      edge.position.set(0, 0.018, s * 0.62);
-      g.add(edge);
-    }
-    const glow = new THREE.Mesh(
-      new THREE.PlaneGeometry(len, 1.4),
-      new THREE.MeshBasicMaterial({
-        color: 0xffd9a0,
-        transparent: true,
-        opacity: 0,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
-    glow.rotation.x = -Math.PI / 2;
-    glow.position.y = -0.14;
-    g.add(glow);
-    g.position.copy(mid);
-    g.rotation.y = angle;
-    g.visible = false;
-    this.group.add(g);
-    this.bridge = g;
-    this.bridgeGlow = glow;
-    // remember material for animation
-    (this.bridge as THREE.Group).userData = { deck, edgeMat, deckMat };
   }
 
   private buildExitDoor() {
-    const m = this.mats;
-    const x = 24.27;
-    const z = -1.55;
-    const y = 4.65;
-    // reveal
-    this.exitDoorBacking = this.addBox(0.1, 2.15, 1.5, x + 0.08, y + 1.075, z, m.ceiling, {
-      collider: false,
-      placeable: false,
-      movable: true,
-      tile: 1,
+    this.exitHandle = this.createExitDoor({
+      center: [24.27, 4.65, -1.55],
+      width: 1.1,
+      voidCenter: [26.1, 6.125, -1.55],
+      voidSize: [3.4, 2.95, 3.8],
+      interactableId: 'exit',
+      label: '打开红门',
+      exitSign: 'E X I T',
     });
-    // door frame
-    this.addBox(0.14, 2.3, 0.1, x, y + 1.1, z - 0.64, m.woodDark, {
-      collider: false,
-      placeable: false,
-      tile: 0.7,
-    });
-    this.addBox(0.14, 2.3, 0.1, x, y + 1.1, z + 0.64, m.woodDark, {
-      collider: false,
-      placeable: false,
-      tile: 0.7,
-    });
-    this.addBox(0.14, 0.1, 1.35, x, y + 2.25, z, m.woodDark, {
-      collider: false,
-      placeable: false,
-      tile: 0.7,
-    });
-    const pivot = new THREE.Group();
-    pivot.position.set(x, y, z - 0.58);
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.12, 1.1), m.redPaint);
-    panel.position.set(0, 1.06, 0.55);
-    panel.castShadow = true;
-    pivot.add(panel);
-    const inset = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.7, 0.7), m.woodDark);
-    inset.position.set(-0.04, 1.4, 0.55);
-    pivot.add(inset);
-    const handle = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), m.brass);
-    handle.position.set(-0.07, 1.02, 0.98);
-    pivot.add(handle);
-    this.group.add(pivot);
-    this.exitDoorPivot = pivot;
-    this.exitDoorBody = this.staticBody(new CANNON.Box(V(0.06, 1.06, 0.55)), x, y + 1.06, z);
-
-    // EXIT sign
-    const exitTex = this.textTexture('E X I T', {
-      w: 512,
-      h: 140,
-      color: '#ffd8a0',
-      bg: '#4a1c16',
-      size: 60,
-    });
-    this.addSign(exitTex, 0.95, 0.26, x - 0.06, y + 2.5, z, Math.PI / 2, { bg: m.brass });
-
-    // a small white room behind the door. It is the other side of the photograph.
-    const voidG = new THREE.Group();
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xefe9dd, roughness: 0.92 });
-    const whiteWall = new THREE.MeshStandardMaterial({
-      color: 0xfffdf8,
-      roughness: 0.6,
-      emissive: 0xfff4de,
-      emissiveIntensity: 0.35,
-    });
-    // floor
-    this.addBox(3.4, 0.3, 3.8, 26.1, 4.5, -1.55, whiteMat, {
-      tile: 2,
-      collider: false,
-      cast: false,
-      group: voidG,
-    });
-    this.addColliderOnly(3.4, 0.3, 3.8, 26.1, 4.5, -1.55);
-    // side walls
-    const left = this.addBox(3.4, 2.95, 0.18, 26.1, 6.125, -3.45, whiteMat, {
-      tile: 2,
-      collider: false,
-      movable: true,
-      group: voidG,
-    });
-    this.addColliderOnly(3.4, 2.95, 0.18, 26.1, 6.125, -3.45);
-    const right = this.addBox(3.4, 2.95, 0.18, 26.1, 6.125, 0.35, whiteMat, {
-      tile: 2,
-      collider: false,
-      movable: true,
-      group: voidG,
-    });
-    this.addColliderOnly(3.4, 2.95, 0.18, 26.1, 6.125, 0.35);
-    // far wall
-    this.addBox(0.2, 2.95, 3.8, 27.8, 6.125, -1.55, whiteMat, {
-      tile: 2,
-      collider: false,
-      group: voidG,
-    });
-    this.addColliderOnly(0.2, 2.95, 3.8, 27.8, 6.125, -1.55);
-    // ceiling
-    const ceiling = this.addBox(3.4, 0.18, 3.8, 26.1, 7.55, -1.55, whiteMat, {
-      tile: 2,
-      collider: false,
-      movable: true,
-      group: voidG,
-    });
-    this.addColliderOnly(3.4, 0.18, 3.8, 26.1, 7.55, -1.55);
-    const white = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.4, 2.8),
-      new THREE.MeshBasicMaterial({ color: 0xfffaf0 }),
-    );
-    white.position.set(27.68, 6.1, -1.55);
-    white.rotation.y = -Math.PI / 2;
-    voidG.add(white);
-    const exitLight = new THREE.PointLight(0xfff3dc, 0, 9, 1.4);
-    exitLight.position.set(26.4, 6.2, -1.5);
-    voidG.add(exitLight);
-    this.group.add(voidG);
-    this.exitGlow = white;
-    this.exitLight = exitLight;
-    this.exitPanels = { left, right, ceiling };
   }
 
   /* --------------------------- props --------------------------- */
@@ -1788,47 +1206,11 @@ export class Level {
     const m = this.mats;
 
     // camera on the desk
-    const cam = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.16), m.black);
-    body.position.y = 0.11;
-    const front = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.04), m.iron);
-    front.position.set(0, 0.11, 0.1);
-    const lensBody = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.08, 18), m.black);
-    lensBody.rotation.x = Math.PI / 2;
-    lensBody.position.set(0, 0.11, 0.15);
-    const lensRing = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.01, 8, 20), m.brass);
-    lensRing.rotation.y = 0;
-    lensRing.position.set(0, 0.11, 0.19);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.282, 0.05, 0.05), m.lampRed);
-    stripe.position.set(0, 0.2, 0.06);
-    const flash = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.05), m.cream);
-    flash.position.set(0.07, 0.245, 0.05);
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.008, 6, 26), m.woodDark);
-    strap.rotation.x = Math.PI / 2;
-    strap.position.set(0, 0, -0.02);
-    cam.add(body, front, lensBody, lensRing, stripe, flash, strap);
-    cam.position.set(3.82, 0.83, -4.31);
-    cam.rotation.set(0, -0.5, 0);
-    this.group.add(cam);
-    this.cameraPickup = cam;
-    this.cameraPickupBase.copy(cam.position);
-    // subtle prompt glow
-    const glow = new THREE.PointLight(0xffca8c, 1.4, 1.6, 2);
-    glow.position.set(3.82, 1.1, -4.2);
-    this.group.add(glow);
-    this.flickerLights.push({ light: glow, base: 1.4, seed: 14.7 });
-
-    const cameraInteract: Interactable = {
-      id: 'camera',
-      meshes: [cam],
+    this.cameraPickup = this.createCameraPickup({
+      position: [3.82, 0.83, -4.31],
+      rotationY: -0.5,
       label: '拿起相机',
-      key: 'LMB',
-      enabled: true,
-    };
-    cam.traverse((o) => {
-      o.userData.interactable = cameraInteract;
     });
-    this.interactables.push(cameraInteract);
 
     // dynamic wooden chair at the desk
     const chair = this.createChair();
@@ -1879,409 +1261,104 @@ export class Level {
     this.props.push({ id: 'book', mesh: book, body: bBody, grabbable: true, mass: 1.4, name: 'BOOK' });
     this.propMeshes.push(book);
 
-    // doors & sight interactables
-    const loopInteract: Interactable = {
-      id: 'loopdoor',
-      meshes: [this.loopDoorPivot],
-      label: '打开门',
-      key: 'LMB',
-      enabled: true,
-    };
-    this.loopDoorPivot.traverse((o) => (o.userData.interactable = loopInteract));
-    this.interactables.push(loopInteract);
-
-    const loop2Interact: Interactable = {
-      id: 'loopdoor2',
-      meshes: [this.loopDoor2Pivot],
-      label: '打开门',
-      key: 'LMB',
-      enabled: true,
-    };
-    this.loopDoor2Pivot.traverse((o) => (o.userData.interactable = loop2Interact));
-    this.interactables.push(loop2Interact);
-
-    const staffInteract: Interactable = {
-      id: 'staffdoor',
-      meshes: [this.staffDoorMesh],
-      label: '试试门把手',
-      key: 'LMB',
-      enabled: true,
-    };
-    this.staffDoorMesh.userData.interactable = staffInteract;
-    this.interactables.push(staffInteract);
-
-    const sightInteract: Interactable = {
-      id: 'sight',
-      meshes: [this.sightGroup],
-      label: '使用观测镜',
-      key: 'LMB',
-      enabled: true,
-    };
-    this.sightGroup.traverse((o) => (o.userData.interactable = sightInteract));
-    this.interactables.push(sightInteract);
-
-    const exitInteract: Interactable = {
-      id: 'exit',
-      meshes: [this.exitDoorPivot],
-      label: '打开红门',
-      key: 'LMB',
-      enabled: false,
-    };
-    this.exitDoorPivot.traverse((o) => (o.userData.interactable = exitInteract));
-    this.interactables.push(exitInteract);
-  }
-
-  private createChair(): { mesh: THREE.Group; body: CANNON.Body; id: string; grabbable: boolean; mass: number; name: string } {
-    const m = this.mats;
-    const g = new THREE.Group();
-    const bodyMat = m.wood;
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 0.48), bodyMat);
-    seat.castShadow = true;
-    seat.receiveShadow = true;
-    g.add(seat);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.62, 0.07), bodyMat);
-    back.position.set(0, 0.33, -0.205);
-    back.castShadow = true;
-    g.add(back);
-    // back slats
-    for (const sy of [0.18, 0.32, 0.46]) {
-      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.07, 0.02), m.woodDark);
-      slat.position.set(0, sy, -0.245);
-      g.add(slat);
-    }
-    for (const [lx, lz] of [
-      [-0.21, -0.19],
-      [0.21, -0.19],
-      [-0.21, 0.19],
-      [0.21, 0.19],
-    ]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.44, 0.055), m.woodDark);
-      leg.position.set(lx, -0.25, lz);
-      leg.castShadow = true;
-      g.add(leg);
-    }
-    g.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
-    const body = new CANNON.Body({ mass: 7, material: this.matProp, linearDamping: 0.25, angularDamping: 0.5 });
-    body.addShape(new CANNON.Box(V(0.25, 0.035, 0.24)), new CANNON.Vec3(0, 0, 0));
-    body.addShape(new CANNON.Box(V(0.25, 0.31, 0.035)), new CANNON.Vec3(0, 0.33, -0.205));
-    body.addShape(new CANNON.Box(V(0.03, 0.22, 0.03)), new CANNON.Vec3(-0.21, -0.25, -0.19));
-    body.addShape(new CANNON.Box(V(0.03, 0.22, 0.03)), new CANNON.Vec3(0.21, -0.25, -0.19));
-    body.addShape(new CANNON.Box(V(0.03, 0.22, 0.03)), new CANNON.Vec3(-0.21, -0.25, 0.19));
-    body.addShape(new CANNON.Box(V(0.03, 0.22, 0.03)), new CANNON.Vec3(0.21, -0.25, 0.19));
-    body.sleepSpeedLimit = 0.15;
-    body.sleepTimeLimit = 0.6;
-    body.aabbNeedsUpdate = true;
-    this.world.addBody(body);
-    body.updateAABB();
-    this.group.add(g);
-    return { mesh: g, body, id: 'chair', grabbable: true, mass: 7, name: 'WOODEN CHAIR' };
-  }
-
-  private createCrate(size: number) {
-    const m = this.mats;
-    const g = new THREE.Group();
-    const core = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), m.wood);
-    core.castShadow = true;
-    core.receiveShadow = true;
-    g.add(core);
-    const frameMat = m.woodDark;
-    const t = size * 0.07;
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(t, size + 0.01, t), frameMat);
-        post.position.set(sx * (size / 2 - t / 2), 0, sz * (size / 2 - t / 2));
-        g.add(post);
-      }
-    }
-    for (const sy of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(size, t, t), frameMat);
-        rail.position.set(0, sy * (size / 2 - t / 2), sz * (size / 2 - t / 2));
-        g.add(rail);
-      }
-      for (const sx of [-1, 1]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(t, t, size), frameMat);
-        rail.position.set(sx * (size / 2 - t / 2), sy * (size / 2 - t / 2), 0);
-        g.add(rail);
-      }
-    }
-    const body = new CANNON.Body({
-      mass: size * 22,
-      material: this.matProp,
-      shape: new CANNON.Box(V(size / 2, size / 2, size / 2)),
-      linearDamping: 0.22,
-      angularDamping: 0.5,
-    });
-    body.sleepSpeedLimit = 0.2;
-    body.sleepTimeLimit = 0.5;
-    body.aabbNeedsUpdate = true;
-    this.world.addBody(body);
-    body.updateAABB();
-    g.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
-    this.group.add(g);
-    return {
-      mesh: g,
-      body,
-      id: `crate-${size}`,
-      grabbable: true,
-      mass: size * 22,
-      name: 'CRATE',
-    };
-  }
-
-  private addProp(p: { mesh: THREE.Group; body: CANNON.Body; id: string; grabbable: boolean; mass: number; name: string }) {
-    const prop: Prop = { ...p };
-    (prop.mesh as THREE.Group).userData.prop = prop;
-    prop.mesh.traverse((o) => (o.userData.prop = prop));
-    this.props.push(prop);
-    this.propMeshes.push(prop.mesh);
-    this.placeableMeshes.push(prop.mesh);
+    // staff door interactable
+    const staffInteract = this.registerInteractable('staffdoor', [this.staffDoorMesh], '试试门把手');
+    void staffInteract;
   }
 
   /* --------------------------- atmosphere --------------------------- */
 
   private buildAtmosphere() {
-    const count = 900;
-    const pos = new Float32Array(count * 3);
-    const base = new Float32Array(count * 3);
-    const seeds = new Float32Array(count);
-    for (let i = 0; i < count; i++) {
-      // distribute across rooms
-      let x = 0;
-      let y = 0;
-      let z = 0;
-      if (i < 430) {
-        x = -6.3 + Math.random() * 12.6;
-        y = 0.1 + Math.random() * 3.1;
-        z = -4.8 + Math.random() * 9.6;
-      } else if (i < 590) {
-        x = 6.8 + Math.random() * 5.5;
-        y = 0.1 + Math.random() * 2.9;
-        z = -0.9 + Math.random() * 2.8;
-      } else if (i < 830) {
-        x = 12.7 + Math.random() * 11.5;
-        y = 0.1 + Math.random() * 8.8;
-        z = -5.2 + Math.random() * 13.4;
-      } else {
-        x = -3.6 + Math.random() * 2.2;
-        y = 0.1 + Math.random() * 2.8;
-        z = -12.4 + Math.random() * 7.2;
-      }
-      pos[i * 3] = x;
-      pos[i * 3 + 1] = y;
-      pos[i * 3 + 2] = z;
-      base[i * 3] = x;
-      base[i * 3 + 1] = y;
-      base[i * 3 + 2] = z;
-      seeds[i] = Math.random() * 100;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({
-      size: 0.022,
-      map: dotTexture(),
-      color: 0xffe3b8,
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      sizeAttenuation: true,
+    this.createDust({
+      regions: [
+        { min: [-6.3, 0.1, -4.8], max: [6.3, 3.2, 4.8], count: 430 },
+        { min: [6.8, 0.1, -0.9], max: [12.3, 3.0, 1.9], count: 160 },
+        { min: [12.7, 0.1, -5.2], max: [24.2, 8.9, 8.2], count: 240 },
+        { min: [-3.6, 0.1, -12.4], max: [-1.4, 2.9, -5.2], count: 70 },
+      ],
     });
-    const points = new THREE.Points(geo, mat);
-    points.frustumCulled = false;
-    this.group.add(points);
-    this.dust = points;
-    this.dustBase = base;
-    this.dustSeeds = seeds;
   }
 
   private buildLights() {
-    const hemi = new THREE.HemisphereLight(0xc2cbc4, 0x4e4438, 0.5);
-    this.scene.add(hemi);
-    const ambient = new THREE.AmbientLight(0x9a917f, 0.26);
-    this.scene.add(ambient);
-
-    // main soft shadow light for the room
-    const key = new THREE.SpotLight(0xffd9ad, 20, 16, 1.0, 0.85, 1.3);
-    key.position.set(0.5, 3.2, 0.2);
-    key.target.position.set(1.5, 0, 1.5);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.bias = -0.0012;
-    key.shadow.normalBias = 0.02;
-    key.shadow.camera.near = 0.5;
-    key.shadow.camera.far = 12;
-    this.scene.add(key, key.target);
-    this.flickerLights.push({ light: key, base: 20, seed: 77.1 });
-
-    // stair room cold daylight from the tall windows
-    const cool = new THREE.SpotLight(0xbcd6dc, 55, 26, 0.9, 0.9, 1.2);
-    cool.position.set(17.5, 7.0, -5.0);
-    cool.target.position.set(17.0, 0, 2.4);
-    cool.castShadow = false;
-    this.scene.add(cool, cool.target);
-
-    const cool2 = new THREE.PointLight(0x9fc4cf, 10, 15, 1.7);
-    cool2.position.set(22.0, 7.5, -3.0);
-    this.scene.add(cool2);
-
-    // warm room bounce in the stair hall
-    const hallFill = new THREE.PointLight(0xffc78f, 10, 14, 1.8);
-    hallFill.position.set(16.0, 3.2, 1.0);
-    this.scene.add(hallFill);
-
-    // long shadows through the corridor
-    const corridorSpot = new THREE.SpotLight(0xffc78f, 10, 7, 0.9, 0.9, 1.6);
-    corridorSpot.position.set(9.6, 2.9, 0.5);
-    corridorSpot.target.position.set(9.6, 0, 0.5);
-    this.scene.add(corridorSpot, corridorSpot.target);
+    const specs: LightSpec[] = [
+      { type: 'hemisphere', sky: 0xc2cbc4, ground: 0x4e4438, intensity: 0.5 },
+      { type: 'ambient', color: 0x9a917f, intensity: 0.26 },
+      // main soft shadow light for the room
+      {
+        type: 'spot',
+        color: 0xffd9ad,
+        intensity: 20,
+        distance: 16,
+        angle: 1.0,
+        penumbra: 0.85,
+        decay: 1.3,
+        position: [0.5, 3.2, 0.2],
+        target: [1.5, 0, 1.5],
+        shadow: true,
+        shadowMapSize: 1024,
+        shadowBias: -0.0012,
+        shadowNormalBias: 0.02,
+        shadowNear: 0.5,
+        shadowFar: 12,
+        flicker: { base: 20, seed: 77.1 },
+      },
+      // stair room cold daylight from the tall windows
+      {
+        type: 'spot',
+        color: 0xbcd6dc,
+        intensity: 55,
+        distance: 26,
+        angle: 0.9,
+        penumbra: 0.9,
+        decay: 1.2,
+        position: [17.5, 7.0, -5.0],
+        target: [17.0, 0, 2.4],
+        shadow: false,
+      },
+      { type: 'point', color: 0x9fc4cf, intensity: 10, distance: 15, decay: 1.7, position: [22.0, 7.5, -3.0] },
+      // warm room bounce in the stair hall
+      { type: 'point', color: 0xffc78f, intensity: 10, distance: 14, decay: 1.8, position: [16.0, 3.2, 1.0] },
+      // long shadows through the corridor
+      {
+        type: 'spot',
+        color: 0xffc78f,
+        intensity: 10,
+        distance: 7,
+        angle: 0.9,
+        penumbra: 0.9,
+        decay: 1.6,
+        position: [9.6, 2.9, 0.5],
+        target: [9.6, 0, 0.5],
+        shadow: false,
+      },
+    ];
+    this.addLights(specs);
   }
 
   /* ------------------------------------------------------------------ */
-  /*  interactions                                                      */
+  /*  interactions                                                          */
   /* ------------------------------------------------------------------ */
-
-  getInteractable(id: string) {
-    return this.interactables.find((i) => i.id === id);
-  }
-
-  useLoopDoor() {
-    if (!this.loopDoorOpen) {
-      this.loopDoorOpen = true;
-      const d = this.doors[0];
-      d.target = d.open;
-      if (this.loopDoorBody) {
-        this.world.removeBody(this.loopDoorBody);
-        this.loopDoorBody = null;
-      }
-    }
-  }
-
-  useLoopDoor2() {
-    if (!this.loopDoor2Open) {
-      this.loopDoor2Open = true;
-      const d = this.doors[1];
-      d.target = d.open;
-      if (this.loopDoor2Body) {
-        this.world.removeBody(this.loopDoor2Body);
-        this.loopDoor2Body = null;
-      }
-    }
-  }
-
-  closeLoopDoor2() {
-    this.loopDoor2Open = false;
-    const d = this.doors[1];
-    d.target = d.closed;
-  }
-
-  openExit() {
-    if (this.exitOpened) return;
-    this.exitOpened = true;
-    this.exitDoorPivot.rotation.y = 0;
-    this.exitDoorBacking.visible = false;
-    if (this.exitDoorBody) {
-      this.world.removeBody(this.exitDoorBody);
-      this.exitDoorBody = null;
-    }
-    this.exitGlow.visible = true;
-    this.exitLight.intensity = 14;
-    this.animatedProps.push({
-      mesh: this.exitDoorPivot as unknown as THREE.Group,
-      base: this.exitDoorPivot.position.clone(),
-      phase: 0,
-      amp: 0,
-    });
-  }
-
-  updateExitCinematic(time: number, reducedMotion: boolean) {
-    const unfold = THREE.MathUtils.smoothstep(time, 0.45, 3.6);
-    const light = THREE.MathUtils.smoothstep(time, 1.2, 4.5);
-    const { left, right, ceiling } = this.exitPanels;
-    if (!reducedMotion) {
-      left.position.z = -3.45 - 1.6 * unfold;
-      right.position.z = 0.35 + 1.6 * unfold;
-      left.rotation.x = 0.62 * unfold;
-      right.rotation.x = -0.62 * unfold;
-      ceiling.position.y = 7.55 + 1.15 * unfold;
-      ceiling.rotation.z = 0.24 * unfold;
-    }
-    this.exitLight.intensity = 14 + 33 * light;
-    this.exitGlow.material.color.setRGB(1 + 1.25 * light, 0.96 + 1.14 * light, 0.9 + light);
-  }
 
   openPortal() {
-    if (this.portalOpen) return false;
-    this.portalOpen = true;
-    this.portalOpenTime = this.time;
-    this.portalFlash = 1;
-    if (this.portalBody) {
-      this.world.removeBody(this.portalBody);
-      this.portalBody = null;
-    }
-    // strips start falling
-    this.portalPlugMeshes.forEach((mesh, i) => {
-      mesh.userData.falling = true;
-      mesh.userData.delay = i * 0.045;
-      mesh.userData.vel = new THREE.Vector3((Math.random() - 0.5) * 0.35, -0.6, (Math.random() - 0.5) * 0.35);
-      mesh.userData.angVel = new THREE.Vector3(
-        (Math.random() - 0.5) * 2,
-        (Math.random() - 0.5) * 2,
-        (Math.random() - 0.5) * 3,
-      );
-    });
-    this.portalLight.intensity = 9;
-    // expanding ring
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.3, 0.34, 48),
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0xffd9a0).multiplyScalar(2.4),
-        transparent: true,
-        opacity: 0.9,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
-    ring.position.set(6.38, 1.45, 0.5);
-    ring.rotation.y = Math.PI / 2;
-    this.group.add(ring);
-    this.portalRing = ring;
-    return true;
+    this.portalSurface.open();
   }
 
   formBridge() {
-    if (this.bridgeFormed) return false;
-    this.bridgeFormed = true;
-    this.bridgeTime = this.time;
-    this.bridge.visible = true;
-    const a = new THREE.Vector3(17.42, 2.55, 1.4);
-    const b = new THREE.Vector3(18.85, 2.55, -1.57);
-    const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
-    const len = a.distanceTo(b);
-    const angle = Math.atan2(-(b.z - a.z), b.x - a.x);
-    const body = new CANNON.Body({
-      mass: 0,
-      material: this.matStatic,
-      shape: new CANNON.Box(V(len / 2, 0.06, 0.63)),
-    });
-    body.position.set(mid.x, 2.49, mid.z);
-    body.quaternion.setFromEuler(0, angle, 0);
-    body.aabbNeedsUpdate = true;
-    body.updateAABB();
-    this.world.addBody(body);
-    this.bridgeBody = body;
-    return true;
+    return this.bridgeHandle.form();
+  }
+
+  /** 观测镜对齐过程中：让桥随进度逐块显形（0..1）。 */
+  previewBridge(progress: number) {
+    this.bridgeHandle.preview(progress);
+  }
+
+  openExit() {
+    this.exitHandle.open();
+  }
+
+  /** 终局演出：门后的白光房间展开。 */
+  updateEndingCinematic(time: number, reducedMotion: boolean) {
+    this.exitHandle.updateCinematic(time, reducedMotion);
   }
 
   setExitEnabled(v: boolean) {
@@ -2289,135 +1366,25 @@ export class Level {
     if (i) i.enabled = v;
   }
 
-  get isLoopTriggered() {
-    return this.loopDoorOpen;
+  useLoopDoor() {
+    this.loopHandle.useDoor();
   }
 
-  /* ------------------------------------------------------------------ */
-  /*  per-frame                                                         */
-  /* ------------------------------------------------------------------ */
+  useLoopDoor2() {
+    this.loopHandle.useDoor2();
+  }
 
-  update(dt: number, elapsed: number) {
-    this.time += dt;
-    const t = this.time;
-
-    // door animations
-    for (const d of this.doors) {
-      const target = d.target;
-      d.angle += (target - d.angle) * Math.min(1, dt * 4.4);
-      d.pivot.rotation.y = d.angle;
-    }
-
-    // exit door — a slow, impossible-feeling swing
-    if (this.exitOpened) {
-      this.exitDoorPivot.rotation.y += (1.45 - this.exitDoorPivot.rotation.y) * Math.min(1, dt * 2.0);
-    }
-
-    // light flicker
-    for (const f of this.flickerLights) {
-      const n =
-        Math.sin(t * 2.3 + f.seed) * 0.5 +
-        Math.sin(t * 11.7 + f.seed * 3.7) * 0.22 +
-        Math.sin(t * 31.0 + f.seed * 1.3) * 0.07;
-      f.light.intensity = f.base * (1 + n * 0.028);
-    }
-
-    // camera pickup bobbing
-    if (this.cameraPickup.visible) {
-      this.cameraPickup.position.y = this.cameraPickupBase.y + Math.sin(t * 1.7) * 0.012;
-      this.cameraPickup.rotation.y = -0.5 + Math.sin(t * 0.5) * 0.06;
-    }
-
-    // props sync
-    for (const p of this.props) {
-      p.mesh.position.set(p.body.position.x, p.body.position.y, p.body.position.z);
-      p.mesh.quaternion.set(p.body.quaternion.x, p.body.quaternion.y, p.body.quaternion.z, p.body.quaternion.w);
-    }
-
-    // portal strips
-    if (this.portalOpen) {
-      const openT = t - this.portalOpenTime;
-      for (const mesh of this.portalPlugMeshes) {
-        if (!mesh.userData.falling) continue;
-        if (openT < mesh.userData.delay) continue;
-        const vel = mesh.userData.vel as THREE.Vector3;
-        const ang = mesh.userData.angVel as THREE.Vector3;
-        vel.y -= dt * 11;
-        mesh.position.addScaledVector(vel, dt);
-        mesh.rotation.x += ang.x * dt;
-        mesh.rotation.y += ang.y * dt;
-        mesh.rotation.z += ang.z * dt;
-        const mat = mesh.material as THREE.MeshStandardMaterial;
-        if (openT > 1.3) {
-          mat.transparent = true;
-          mat.opacity = Math.max(0, 1 - (openT - 1.3) * 0.9);
-        }
-        if (mesh.position.y < -1.2) mesh.visible = false;
-      }
-      if (this.portalRing) {
-        const k = Math.min(1, openT / 1.1);
-        this.portalRing.scale.setScalar(1 + k * 10);
-        (this.portalRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 * (1 - k));
-        if (k >= 1) {
-          this.group.remove(this.portalRing);
-          this.portalRing = null;
-        }
-      }
-      this.portalLight.intensity = 9 * Math.max(0.2, 1 - openT * 0.25) + Math.sin(t * 3) * 0.4;
-      this.portalFlash = Math.max(0, this.portalFlash - dt * 0.7);
-    }
-
-    // bridge materialisation
-    if (this.bridgeFormed && this.bridge.visible) {
-      const age = t - this.bridgeTime;
-      const k = Math.min(1, age / 1.9);
-      const ease = 1 - Math.pow(1 - k, 3);
-      const { deck, edgeMat, deckMat } = this.bridge.userData as {
-        deck: THREE.Mesh;
-        edgeMat: THREE.MeshBasicMaterial;
-        deckMat: THREE.MeshStandardMaterial;
-      };
-      this.bridge.scale.set(Math.max(0.025, ease), 1, 1);
-      deckMat.opacity = Math.min(1, k * 1.6);
-      deckMat.emissiveIntensity = 0.55 * (1 - k) + 0.05;
-      edgeMat.opacity = 0.9 * (1 - k * 0.35);
-      (this.bridgeGlow.material as THREE.MeshBasicMaterial).opacity = 0.28 * Math.max(0, 1 - k);
-      if (k >= 1) {
-        deckMat.transparent = false;
-        deckMat.opacity = 1;
-      }
-    }
-
-    // marker tips pulse
-    const pulse = 0.55 + Math.sin(t * 2.6) * 0.45;
-    for (const tip of this.markerTips) {
-      (tip.material as THREE.MeshBasicMaterial).opacity = 1;
-      tip.scale.setScalar(0.9 + pulse * 0.25);
-    }
-
-    // dust
-    if (this.dust && this.dustBase && this.dustSeeds) {
-      const attr = this.dust.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const arr = attr.array as Float32Array;
-      for (let i = 0; i < arr.length / 3; i++) {
-        const s = this.dustSeeds[i];
-        arr[i * 3] = this.dustBase[i * 3] + Math.sin(t * 0.12 + s) * 0.16;
-        arr[i * 3 + 1] = this.dustBase[i * 3 + 1] + Math.sin(t * 0.07 + s * 2.3) * 0.28;
-        arr[i * 3 + 2] = this.dustBase[i * 3 + 2] + Math.cos(t * 0.1 + s * 1.7) * 0.16;
-      }
-      attr.needsUpdate = true;
-    }
-
-    // slow sway of hanging signs
-    for (const a of this.animatedProps) {
-      if (a.amp === 0) continue;
-      a.mesh.rotation.z = Math.sin(t * 0.9 + a.phase) * 0.06 * a.amp;
-    }
+  closeLoopDoor2() {
+    this.loopHandle.closeDoor2();
   }
 
   resetCameraPickup() {
-    this.cameraPickup.visible = false;
-    const i = this.getInteractable('camera');
-    if (i) i.enabled = false;
+    this.cameraPickup?.take();
+  }
+
+  get isLoopTriggered() {
+    return this.loopHandle.open;
   }
 }
+
+export type { Interactable, Prop };

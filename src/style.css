@@ -2159,3 +2159,172 @@ body {
 .mobile-pause:active {
   background: rgba(233, 226, 210, 0.16);
 }
+
+/* ============================================================
+   Chapter select (title screen) & chapter-complete transition
+   ============================================================ */
+
+.chapter-select {
+  margin-top: clamp(22px, 3.4vh, 40px);
+  max-width: 360px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.chapter-select h3 {
+  margin: 0 0 12px;
+  font-size: 7.5px;
+  font-weight: 400;
+  letter-spacing: 0.3em;
+  color: var(--accent-soft);
+}
+
+.chapter-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chapter-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 92px 1fr auto;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px 9px 12px;
+  border: 1px solid transparent;
+  border-left: 2px solid var(--line-soft);
+  background: rgba(233, 226, 210, 0.02);
+  color: var(--paper-dim);
+  font-family: var(--mono);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.3s ease, border-color 0.3s ease, color 0.3s ease;
+}
+
+.chapter-item:hover:not(:disabled) {
+  background: rgba(233, 226, 210, 0.06);
+  border-left-color: var(--accent);
+  color: var(--paper);
+}
+
+.chapter-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.32;
+}
+
+.chapter-item.is-current {
+  border-left-color: var(--accent);
+  background: rgba(233, 226, 210, 0.05);
+  color: var(--paper);
+}
+
+.chapter-item .ci-num {
+  font-size: 7px;
+  letter-spacing: 0.22em;
+  color: var(--paper-faint);
+}
+
+.chapter-item .ci-name {
+  font-family: var(--serif);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+}
+
+.chapter-item .ci-zh {
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--paper-faint);
+}
+
+/* chapter complete */
+
+.chapter-complete {
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 45%, rgba(28, 25, 21, 0.92), rgba(9, 8, 7, 0.97));
+  backdrop-filter: blur(3px);
+}
+
+.cc-panel {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  width: min(620px, 88vw);
+  padding: clamp(28px, 5vh, 54px) clamp(22px, 4vw, 48px);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  animation: riseIn 1.2s 0.1s cubic-bezier(0.16, 0.84, 0.24, 1) both;
+}
+
+.cc-kicker {
+  font-size: 7px;
+  letter-spacing: 0.4em;
+  color: var(--accent-soft);
+}
+
+.cc-title {
+  margin: 18px 0 14px;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: clamp(28px, 4.4vw, 54px);
+  line-height: 1;
+  letter-spacing: 0.12em;
+  color: var(--paper);
+}
+
+.cc-line {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: clamp(11px, 1.3vw, 15px);
+  line-height: 1.8;
+  letter-spacing: 0.08em;
+  color: var(--paper-dim);
+  margin: 0 0 28px;
+}
+
+.cc-stats {
+  display: inline-flex;
+  gap: clamp(22px, 3.4vw, 46px);
+  padding: 16px 26px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 28px;
+}
+
+.cc-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cc-stats span {
+  font-size: 6.5px;
+  letter-spacing: 0.22em;
+  color: var(--paper-faint);
+}
+
+.cc-stats b {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 21px;
+  letter-spacing: 0.08em;
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-panel .btn-primary {
+  margin: 0 auto;
+}
+
+.cc-sig {
+  display: block;
+  margin-top: 26px;
+  font-size: 6px;
+  letter-spacing: 0.3em;
+  color: rgba(233, 226, 210, 0.26);
+}

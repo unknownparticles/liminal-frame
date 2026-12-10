@@ -7,6 +7,10 @@ export class AudioEngine {
   private creakTimer = 0;
   private volume = 0.62;
 
+  /** 章节配乐：public/music/{chapterId}.mp3。 */
+  private musicId: string | null = null;
+  private music: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+
   init() {
     if (this.ctx) {
       void this.ctx.resume();
@@ -26,6 +30,65 @@ export class AudioEngine {
     this.master.connect(comp);
     comp.connect(this.ctx.destination);
     this.noise = this.makeNoise(2.0);
+    if (this.musicId) void this.applyMusic(this.musicId);
+  }
+
+  /**
+   * 切换章节配乐。约定路径 `public/music/{id}.mp3`。
+   * 文件缺失时静默降级（不影响游戏）。
+   */
+  setMusic(id: string | null) {
+    if (id === this.musicId) return;
+    this.musicId = id;
+    if (!this.ctx || !this.master) return;
+    void this.applyMusic(id);
+  }
+
+  private async applyMusic(id: string | null) {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master) return;
+
+    // fade out whatever is playing
+    const old = this.music;
+    this.music = null;
+    if (old) {
+      const g = old.gain;
+      g.gain.cancelScheduledValues(ctx.currentTime);
+      g.gain.setValueAtTime(g.gain.value, ctx.currentTime);
+      g.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 1.2);
+      window.setTimeout(() => {
+        try {
+          old.source.stop();
+        } catch {
+          // already stopped
+        }
+        old.source.disconnect();
+        g.disconnect();
+      }, 1400);
+    }
+
+    if (!id) return;
+    let buffer: AudioBuffer | null = null;
+    try {
+      const response = await fetch(`${import.meta.env.BASE_URL}music/${id}.mp3`);
+      if (response.ok) buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+    } catch {
+      // 缺失的配乐文件静默降级。
+    }
+    // 加载期间可能已经切换到别的章节了。
+    if (!buffer || this.musicId !== id || !this.ctx || !this.master) return;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.0001;
+    gain.connect(this.master);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(gain);
+    source.start();
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.32, ctx.currentTime + 1.6);
+    this.music = { source, gain };
   }
 
   private makeNoise(seconds: number) {
@@ -260,6 +323,18 @@ export class AudioEngine {
     // shimmer chord
     for (const [i, f] of [523.25, 659.25, 783.99, 1046.5].entries()) {
       this.tone(f, 'sine', 2.6, 0.018, { delay: 1.7 + i * 0.06, filter: 2200 });
+    }
+  }
+
+  /** 照片贴上墙、墙纸一条条剥落的声音（比 portal() 的冲击早约 1 秒）。 */
+  peel() {
+    if (!this.ctx) return;
+    // 照片拍在墙上
+    this.noiseBurst(0.09, 0.14, { delay: 0.55, freq: 1800, q: 1.2 });
+    this.tone(140, 'sine', 0.12, 0.06, { delay: 0.55, slide: 90, filter: 300 });
+    // 墙纸从中间向两侧撕开
+    for (let i = 0; i < 6; i++) {
+      this.noiseBurst(0.16, 0.05, { delay: 0.9 + i * 0.11, freq: 2400 - i * 220, q: 1.8, slide: 900 });
     }
   }
 
