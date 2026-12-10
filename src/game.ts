@@ -16,6 +16,7 @@ import type {
   ChapterDefinition,
   ChapterScript,
   ChapterWorld,
+  Interactable,
   PhotoSubject,
   PortalSurface,
   Prop,
@@ -164,6 +165,11 @@ export class Game {
   private sightFarMark = new THREE.Vector3();
   private sightLine = new THREE.Vector3();
   private sightOnLine = new THREE.Vector3();
+
+  private interactCenters = new Map<Interactable, THREE.Vector3>();
+  /** 刚退出相机 / 观测镜的一小段时间内，不要因为鼠标解锁而暂停。 */
+  private suppressPauseUntil = 0;
+  private endingCinematic = false;
 
   private shake = 0;
   private fovBoost = 0;
@@ -396,9 +402,12 @@ export class Game {
       if (locked || this.state !== 'playing') return;
       if (this.sightActive) {
         this.exitSight();
+        this.ui.toast('已离开观测镜。点一下画面继续。', 2600);
       } else if (this.cameraMode) {
         this.exitViewfinder();
-      } else if (!this.loopTeleporting && !this.portalCinematic && this.developing <= 0) {
+        this.ui.toast('已放下相机。点一下画面继续。', 2600);
+      } else if (performance.now() >= this.suppressPauseUntil &&
+        !this.loopTeleporting && !this.portalCinematic && this.developing <= 0) {
         this.pause();
       }
     };
@@ -415,9 +424,13 @@ export class Game {
   private buildRayTargets() {
     const set = new Set<THREE.Object3D>();
     this.interactMeshes = [];
+    this.interactCenters = new Map();
     for (const m of this.world.placeableMeshes) set.add(m);
     for (const it of this.world.interactables) {
+      const box = new THREE.Box3();
       for (const root of it.meshes) {
+        root.updateWorldMatrix(true, true);
+        box.expandByObject(root);
         root.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) {
             this.interactMeshes.push(o);
@@ -425,8 +438,31 @@ export class Game {
           }
         });
       }
+      if (!box.isEmpty()) this.interactCenters.set(it, box.getCenter(new THREE.Vector3()));
     }
     this.rayTargets = Array.from(set);
+  }
+
+  /**
+   * 「够近就算」：准星没对准也没关系，只要人走到交互物附近、大致朝着它，
+   * 就当作对准了——相机这类小物件靠精确瞄准很难点中。
+   */
+  private proximityInteractable(): { interactable: Interactable; distance: number } | null {
+    const eye = this.player.eye;
+    const facing = this.player.forward;
+    let best: { interactable: Interactable; distance: number; score: number } | null = null;
+    const to = new THREE.Vector3();
+    for (const [it, center] of this.interactCenters) {
+      if (!it.enabled) continue;
+      to.subVectors(center, eye);
+      const distance = to.length();
+      if (distance > 2.7) continue;
+      const dot = to.normalize().dot(facing);
+      if (dot < 0.25) continue;
+      const score = distance - dot * 1.3;
+      if (!best || score < best.score) best = { interactable: it, distance, score };
+    }
+    return best;
   }
 
   /* ------------------------------------------------------------------ */
@@ -503,7 +539,12 @@ export class Game {
     this.ui.setMode('explore');
     const spawn = this.script.spawn;
     const card = this.script.titleCard;
-    this.ui.showTitleCard(1050, card?.title ?? 'LIMINAL FRAME', card?.subtitle ?? this.chapterDef.title);
+    this.ui.showTitleCard(
+      card?.story ? 3200 : 1050,
+      card?.title ?? 'LIMINAL FRAME',
+      card?.subtitle ?? this.chapterDef.title,
+      card?.story,
+    );
     this.player.teleport(spawn.position[0], spawn.position[1], spawn.position[2], spawn.yaw);
     this.player.pitch = spawn.pitch ?? -0.02;
     this.player.setMode('third');
@@ -704,10 +745,10 @@ export class Game {
     this.handleActions(dt);
 
     if (this.cameraMode) {
-      // subject detection in the viewfinder
+      // subject detection in the viewfinder（几乎每帧都查，取景器反馈不滞后）
       this.aimTimer -= dt;
       if (this.aimTimer <= 0) {
-        this.aimTimer = 0.09;
+        this.aimTimer = 0.03;
         const subject = this.photos.detectSubject();
         this.subjectInFrame = !!subject;
         const copy = this.script.viewfinder;
@@ -826,7 +867,7 @@ export class Game {
     if (this.input.pressed.has('Escape')) {
       if (this.cameraMode) {
         this.exitViewfinder();
-      } else {
+      } else if (performance.now() >= this.suppressPauseUntil) {
         this.pause();
       }
       return;
@@ -930,6 +971,7 @@ export class Game {
   private exitViewfinder() {
     if (!this.cameraMode) return;
     this.cameraMode = false;
+    this.suppressPauseUntil = performance.now() + 450;
     this.player.setMode('third');
     this.ui.showViewfinder(false);
     this.ui.setMode('explore');
@@ -1099,15 +1141,25 @@ export class Game {
         } else {
           this.aimTarget = { kind: 'blocked', distance: h.distance };
         }
-        return;
+        break;
       }
       // the first solid hit is not something we can use
       this.aimTarget = { kind: 'blocked', distance: h.distance };
-      return;
+      break;
+    }
+    if (this.aimTarget.kind === 'none' || this.aimTarget.kind === 'blocked') {
+      const near = this.proximityInteractable();
+      if (near) this.aimTarget = { kind: 'interactable', interactable: near.interactable, distance: near.distance };
     }
   }
 
   private updatePrompts(allowPlacement: boolean) {
+    // 手持照片时始终显示「放置 / 旋转 / 缩放 / 举起相机」的按键标识
+    this.ui.setPhotoKeys(
+      this.state === 'playing' && !this.cameraMode && !this.sightActive &&
+      this.developing <= 0 && !this.portalCinematic &&
+      this.photos.hasCamera && !!this.photos.selectedItem,
+    );
     if (this.cameraMode || this.sightActive || this.developing > 0 || this.portalCinematic) {
       this.ui.setPrompt(null);
       this.ui.setReticle(false, false);
@@ -1429,6 +1481,7 @@ export class Game {
     if (!this.sightActive) return;
     if (!this.sightLocked) this.script.sight?.onProgress?.(0, 0);
     this.sightActive = false;
+    this.suppressPauseUntil = performance.now() + 450;
     this.player.setMode('third');
     this.player.freeze(false);
     this.ui.showScope(false);
@@ -1471,14 +1524,22 @@ export class Game {
     this.photos.clearPreview();
     this.endingT = 0;
     this.player.freeze(true);
-    this.player.setMode('cinematic');
-    this.player.mesh.visible = false;
+    this.endingCinematic = !!this.script.ending?.cinematic;
+    if (this.endingCinematic) {
+      this.player.setMode('cinematic');
+      this.player.mesh.visible = false;
+      // 从玩家眼睛的位置起步：第三人称镜头在身后，直接飞向终点会穿过门框和墙
+      const eye = this.player.eye;
+      this.endingStart.set(eye.x, eye.y + 0.08, eye.z);
+    } else {
+      // 没有演出配置的章节：保持第三人称镜头和角色，别让角色凭空消失
+      this.endingStart.copy(this.camera.position);
+    }
     this.ui.setMode('ending');
     this.ui.hideHud();
     this.ui.setPrompt(null);
     document.getElementById('mobile')?.classList.add('is-hidden');
     this.audio.ending();
-    this.endingStart.copy(this.camera.position);
     this.shake = 0;
     this.spawnEndingPhotos();
   }
@@ -1487,6 +1548,8 @@ export class Game {
     const items = this.photos.items.slice(0, 9);
     const cinematic = this.script.ending?.cinematic;
     const positions = cinematic?.photoSlots ?? [];
+    // 没有预设槽位时不要生成——否则照片会全部堆在世界原点（穿进地板里）
+    if (!positions.length) return;
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       const mat = new THREE.MeshBasicMaterial({
@@ -1530,6 +1593,14 @@ export class Game {
   private updateEnding(dt: number) {
     this.endingT += dt;
     const t = this.endingT;
+    if (!this.endingCinematic) {
+      // 章节收尾：镜头不动，角色留在原地，稍等一下就出结算
+      if (t > 1.3 && !this.endingScreenShown) {
+        this.endingScreenShown = true;
+        this.completeChapter();
+      }
+      return;
+    }
     const cinematic = this.script.ending?.cinematic;
     const duration = cinematic?.duration ?? 5.4;
     const k = clamp01(t / duration);

@@ -341,6 +341,9 @@ function buildScript(world: Level): ChapterScript {
 
     onPortalComplete: (_surface, ctx) => {
       ctx.toast('沿走廊往前，看看尽头有什么。', 4600);
+      window.setTimeout(() => {
+        ctx.toast('通道是你自己贴出来的。任何表面都能贴照片——多拍几张，试着把别处也贴到墙上。', 5200);
+      }, 4800);
     },
 
     /* ---------------- 观测镜 ---------------- */
@@ -399,6 +402,6 @@ function buildScript(world: Level): ChapterScript {
       },
     },
 
-    titleCard: { title: 'LIMINAL FRAME', subtitle: 'THE MISSING EXIT' },
+    titleCard: { title: 'LIMINAL FRAME', subtitle: 'THE MISSING EXIT', story: '043 房的出口被墙纸封死了。相机里拍到的那条走廊，也许是唯一的门。' },
   };
 }

@@ -84,6 +84,7 @@
             <div class="vf-focus" id="vf-focus"></div>
             <div class="vf-reticle"></div>
             <div class="vf-subject" id="vf-subject">对准铜框镜子</div>
+            <div class="vf-keys" id="vf-keys"></div>
           </div>
           <div class="vf-top-left">POLAROID<sup>®</sup> 600<br /><em>INSTANT FILM · 640 ASA</em></div>
           <div class="vf-top-right"><span id="vf-mode">PROGRAM</span><br /><em>f/8 · 1/125</em></div>
@@ -117,6 +118,7 @@
             </div>
             <div class="scope-meter"><i id="scope-meter-fill"></i></div>
             <div class="scope-foot" id="scope-foot">把菱形移入圆环</div>
+            <div class="scope-keys" id="scope-keys"></div>
           </div>
         </div>
 
@@ -132,6 +134,8 @@
             </div>
           </div>
         </div>
+
+        <div id="photo-keys" class="photo-keys" hidden></div>
 
         <div id="interaction-hint" class="interaction-hint">
           <div class="ih-keys"><b>WASD</b> MOVE <b>SPACE</b> JUMP <b>LMB</b> GRAB <b>E</b> CAMERA <b>G</b> PLACE <b>ESC</b> PAUSE</div>
@@ -157,6 +161,7 @@
           <div class="start-note">
             <span class="start-note-line"></span>
             <p>You have a camera. The room has an exit.<br />They are not in the same place.</p>
+            <p class="start-story">你带着一台拍立得住进 043 房。房里的出口不在任何一张照片上——直到你把它拍下来，贴到墙上。<br />任何表面都能贴照片，任何地方都能拍。空间是你自己贴出来的。</p>
           </div>
           <div class="chapter-select">
             <h3>CHAPTERS</h3>
@@ -280,7 +285,7 @@
 
       <div id="whiteout" class="whiteout"></div>
       <div id="fade" class="fade"></div>
-      <div id="title-card" class="title-card"><span>LIMINAL FRAME</span><em>THE MISSING EXIT</em></div>
+      <div id="title-card" class="title-card"><span>LIMINAL FRAME</span><em>THE MISSING EXIT</em><p id="title-card-story"></p></div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -371,7 +371,7 @@ export interface ChapterScript {
   /** 配乐 id（public/music/{id}.mp3）。 */
   musicId?: string;
   /** 标题卡文案。 */
-  titleCard?: { title: string; subtitle: string };
+  titleCard?: { title: string; subtitle: string; /** 开场的一句故事。 */ story?: string };
   /** 照片显影完成时（章节自定义提示 / 推进阶段）。 */
   onPhotoDeveloped?: (item: PhotoItem, ctx: ChapterContext) => void;
   /** 拿到相机时。 */

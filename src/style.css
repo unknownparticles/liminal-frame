@@ -1741,6 +1741,22 @@ body {
   color: var(--accent-soft);
 }
 
+.title-card p {
+  max-width: min(560px, 78vw);
+  margin: 14px 0 0;
+  text-align: center;
+  font: 14px/1.9 var(--sans);
+  letter-spacing: 0.06em;
+  color: rgba(233, 226, 210, 0.82);
+}
+
+.start-story {
+  margin-top: 10px;
+  font: 12px/1.9 var(--sans);
+  letter-spacing: 0.05em;
+  color: rgba(233, 226, 210, 0.66);
+}
+
 /* mobile controls */
 
 .mobile {
@@ -2327,4 +2343,82 @@ body {
   font-size: 6px;
   letter-spacing: 0.3em;
   color: rgba(233, 226, 210, 0.26);
+}
+
+/* ---------- 按键标识：相机内 / 手持照片 / 观测镜，始终可见 ---------- */
+
+.vf-keys,
+.photo-keys,
+.scope-keys {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  font: 12px var(--sans);
+  letter-spacing: 0.04em;
+  color: var(--paper);
+  white-space: nowrap;
+}
+
+.vf-keys {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 6px 12px;
+  background: rgba(10, 9, 7, 0.8);
+  border: 1px solid rgba(255, 240, 214, 0.22);
+}
+
+.photo-keys {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(34px, 5vh, 54px);
+  transform: translateX(-50%);
+  z-index: 4;
+  padding: 7px 14px;
+  background: rgba(12, 11, 9, 0.74);
+  border: 1px solid rgba(233, 226, 210, 0.18);
+  backdrop-filter: blur(8px);
+}
+
+.photo-keys[hidden] {
+  display: none;
+}
+
+.scope-keys {
+  margin-top: 10px;
+  font-size: 11px;
+  color: rgba(233, 226, 210, 0.72);
+}
+
+.vf-keys kbd,
+.photo-keys kbd,
+.scope-keys kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 22px;
+  padding: 0 6px;
+  margin-right: 6px;
+  border: 1px solid rgba(233, 226, 210, 0.5);
+  border-radius: 3px;
+  background: rgba(233, 226, 210, 0.1);
+  font: 11px var(--mono);
+  color: #fff3df;
+}
+
+.vf-keys b,
+.photo-keys b,
+.scope-keys b {
+  font-weight: 400;
+  color: #ffd9a3;
+  margin-right: 6px;
+}
+
+.hud.is-viewfinder .photo-keys,
+.hud.is-scope .photo-keys,
+.hud.is-cinematic .photo-keys {
+  display: none;
 }

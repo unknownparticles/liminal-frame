@@ -655,7 +655,7 @@ function buildScript(world: HallWorld): ChapterScript {
   };
 
   return {
-    spawn: { position: [-5.2, 1.15, 1.6] as [number, number, number], yaw: -Math.PI / 2, pitch: -0.04 },
+    spawn: { position: [-5.2, 1.15, 0.2] as [number, number, number], yaw: -Math.PI / 2, pitch: -0.04 },
     objectives,
     guide,
     update,
@@ -747,6 +747,6 @@ function buildScript(world: HallWorld): ChapterScript {
       },
     },
 
-    titleCard: { title: 'LIMINAL FRAME', subtitle: 'THE SUNKEN HALL' },
+    titleCard: { title: 'LIMINAL FRAME', subtitle: 'THE SUNKEN HALL', story: '大厅沉在水下，照片会褪色。抢在水退之前，把干燥的大厅贴到西墙上。' },
   };
 }

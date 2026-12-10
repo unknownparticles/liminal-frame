@@ -974,6 +974,6 @@ function buildScript(world: ArchiveWorld): ChapterScript {
       },
     },
 
-    titleCard: { title: 'LIMINAL FRAME', subtitle: 'THE ARCHIVE' },
+    titleCard: { title: 'LIMINAL FRAME', subtitle: 'THE ARCHIVE', story: '档案室的窗只在关灯后才显出对面的房间。把它拍下来，贴到墙上。' },
   };
 }

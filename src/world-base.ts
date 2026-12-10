@@ -692,6 +692,14 @@ export class WorldBase {
     this.group.add(glow);
     this.flickerLights.push({ light: glow, base: 1.4, seed: 14.7 });
 
+    // 看不见的抓手：让「拿起相机」不需要精确瞄准（相机本体只有二十多厘米）
+    const grab = new THREE.Mesh(
+      new THREE.BoxGeometry(0.72, 0.5, 0.72),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    grab.position.set(0, 0.2, 0);
+    cam.add(grab);
+
     const interactable = this.registerInteractable(opts.id ?? 'camera', [cam], opts.label ?? '拿起相机');
 
     const base = cam.position.clone();
@@ -707,6 +715,7 @@ export class WorldBase {
       take() {
         cam.visible = false;
         interactable.enabled = false;
+        grab.raycast = () => {};
       },
     };
   }
@@ -1192,7 +1201,7 @@ export class WorldBase {
     group: THREE.Group;
     formed: boolean;
     form(): boolean;
-    /** 预览：按对齐进度（0..1）让桥板从两端向中间逐渐显形。 */
+    /** 预览：按对齐进度（0..1）让踏步从两段楼梯的端头伸出来、彼此靠拢。 */
     preview(progress: number): void;
   } {
     const a = new THREE.Vector3(...opts.a);
@@ -1203,28 +1212,51 @@ export class WorldBase {
     const width = opts.width ?? 1.25;
     const g = new THREE.Group();
 
-    // 桥面拆成一块块桥板：预览时从两端向中间逐块显形，锁定时从近端到远端依次落定
-    const count = Math.max(6, Math.min(14, Math.round(len / 0.36)));
+    // 缺口用「楼梯踏步」补上：和楼梯同一种混凝土 + 铜包边。
+    // 预览时踏步从两段楼梯的端头伸出来、彼此靠拢，对齐后接成一段完整的楼梯——
+    // 不是凭空长出一块块木板。
+    const count = Math.max(6, Math.min(12, Math.round(len / 0.36)));
     const step = len / count;
-    const plankGeo = new THREE.BoxGeometry(step * 0.9, 0.11, width);
-    const planks: { mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; edge: number }[] = [];
+    const treadGeo = new THREE.BoxGeometry(step * 0.96, 0.16, width);
+    const noseGeo = new THREE.BoxGeometry(0.03, 0.022, width);
+    interface Tread {
+      group: THREE.Group;
+      mat: THREE.MeshStandardMaterial;
+      noseMat: THREE.MeshStandardMaterial;
+      homeX: number;
+      fromX: number;
+      edge: number;
+    }
+    const treads: Tread[] = [];
     for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshStandardMaterial({
-        color: 0xe5d9bf,
-        roughness: 0.45,
-        metalness: 0.1,
+        color: 0xc9bfae,
+        roughness: 0.86,
+        metalness: 0.02,
         emissive: 0x8a5a2a,
         emissiveIntensity: 0,
         transparent: true,
         opacity: 0,
       });
-      const mesh = new THREE.Mesh(plankGeo, mat);
-      mesh.position.set(-len / 2 + step * (i + 0.5), -0.055, 0);
-      mesh.receiveShadow = true;
-      g.add(mesh);
-      planks.push({
-        mesh,
+      const noseMat = this.mats.brass.clone();
+      noseMat.transparent = true;
+      noseMat.opacity = 0;
+      const stepGroup = new THREE.Group();
+      const tread = new THREE.Mesh(treadGeo, mat);
+      tread.receiveShadow = true;
+      const nose = new THREE.Mesh(noseGeo, noseMat);
+      nose.position.set(-step / 2 + 0.015, 0.091, 0);
+      stepGroup.add(tread, nose);
+      const homeX = -len / 2 + step * (i + 0.5);
+      const fromLeft = i < count / 2;
+      stepGroup.position.set(homeX, -0.08, 0);
+      g.add(stepGroup);
+      treads.push({
+        group: stepGroup,
         mat,
+        noseMat,
+        homeX,
+        fromX: fromLeft ? -len / 2 : len / 2,
         edge: Math.min(i, count - 1 - i) / Math.max(1, (count - 1) / 2),
       });
     }
@@ -1305,42 +1337,48 @@ export class WorldBase {
       if (!formed) {
         g.visible = progress > 0.002;
         if (!g.visible) return;
-        for (const p of planks) {
-          const local = clamp01((progress - p.edge * 0.6) / 0.4);
+        for (const tr of treads) {
+          const local = clamp01((progress - tr.edge * 0.6) / 0.4);
           const e = 1 - Math.pow(1 - local, 3);
-          p.mat.opacity = e;
-          p.mat.emissiveIntensity = 0.5 * (1 - e) + 0.05;
-          p.mesh.scale.set(1, 0.4 + 0.6 * e, 1);
-          p.mesh.position.y = -0.055 + (1 - e) * 0.14;
+          tr.mat.opacity = e;
+          tr.noseMat.opacity = e;
+          tr.mat.emissiveIntensity = 0.45 * (1 - e) + 0.04;
+          // 从楼梯端头「伸」出来：越靠近中间，越晚出发
+          tr.group.position.x = tr.fromX + (tr.homeX - tr.fromX) * e;
+          tr.group.position.y = -0.08 + (1 - e) * 0.06;
         }
-        edgeMat.opacity = 0.5 * progress;
+        edgeMat.opacity = 0.45 * progress;
         threadMat.opacity = 0.5 * progress * (1 - 0.4 * progress);
         (glow.material as THREE.MeshBasicMaterial).opacity = 0.08 * progress;
         return;
       }
       if (settled) return;
-      // 锁定：从近端到远端依次落定，带一点下沉回弹
+      // 锁定：踏步从两端向中间依次落定，接成一段完整的楼梯
       const age = t - formTime;
       const k = Math.min(1, age / 1.9);
-      for (const [i, p] of planks.entries()) {
-        const w = clamp01((age - i * 0.03) / 0.55);
-        const dip = Math.sin(Math.PI * w) * 0.035 * (1 - w);
-        p.mat.opacity = 1;
-        p.mat.emissiveIntensity = 0.45 * (1 - w) + 0.05;
-        p.mesh.scale.set(1, 1, 1);
-        p.mesh.position.y = -0.055 - dip;
+      for (const [i, tr] of treads.entries()) {
+        const w = clamp01((age - tr.edge * 0.5) / 0.5);
+        const dip = Math.sin(Math.PI * w) * 0.03 * (1 - w);
+        tr.mat.opacity = 1;
+        tr.noseMat.opacity = 1;
+        tr.mat.emissiveIntensity = 0.4 * (1 - w) + 0.04;
+        tr.group.position.x = tr.homeX;
+        tr.group.position.y = -0.08 - dip;
       }
-      edgeMat.opacity = 0.9 * (1 - k * 0.35);
+      edgeMat.opacity = 0.8 * (1 - k * 0.4);
       threadMat.opacity = Math.max(0, 0.5 * (1 - k * 2.2));
-      (glow.material as THREE.MeshBasicMaterial).opacity = 0.28 * Math.max(0, 1 - k * 1.4);
+      (glow.material as THREE.MeshBasicMaterial).opacity = 0.24 * Math.max(0, 1 - k * 1.4);
       if (k >= 1) {
         settled = true;
-        for (const p of planks) {
-          p.mat.transparent = false;
-          p.mat.opacity = 1;
-          p.mat.emissiveIntensity = 0.05;
-          p.mat.needsUpdate = true;
-          p.mesh.position.y = -0.055;
+        for (const tr of treads) {
+          tr.mat.transparent = false;
+          tr.mat.opacity = 1;
+          tr.mat.emissiveIntensity = 0.04;
+          tr.mat.needsUpdate = true;
+          tr.noseMat.transparent = false;
+          tr.noseMat.opacity = 1;
+          tr.noseMat.needsUpdate = true;
+          tr.group.position.set(tr.homeX, -0.08, 0);
         }
       }
     });

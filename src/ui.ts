@@ -118,6 +118,10 @@ export class UI {
   private stick = $('stick');
   private knob = $('stick-knob');
   private interactionHint = $('interaction-hint');
+  private vfKeys = $('vf-keys');
+  private photoKeys = $('photo-keys');
+  private scopeKeys = $('scope-keys');
+  private photoKeysState = '';
 
   private toastTimer = 0;
   private developTimers: number[] = [];
@@ -234,12 +238,17 @@ export class UI {
     this.mobile.classList.add('is-hidden');
   }
 
-  showTitleCard(duration = 3200, title?: string, subtitle?: string) {
+  showTitleCard(duration = 3200, title?: string, subtitle?: string, story?: string) {
     if (title !== undefined) {
       this.titleCard.querySelector('span')!.textContent = title;
     }
     if (subtitle !== undefined) {
       this.titleCard.querySelector('em')!.textContent = subtitle;
+    }
+    const storyEl = this.titleCard.querySelector('p');
+    if (storyEl) {
+      storyEl.textContent = story ?? '';
+      storyEl.style.display = story ? 'block' : 'none';
     }
     this.titleCard.style.display = 'flex';
     // force layout so the opacity transition is preserved
@@ -545,16 +554,31 @@ export class UI {
     this.viewfinder.classList.toggle('is-active', active);
     if (active) {
       this.viewfinder.classList.remove('is-captured');
+      this.vfKeys.innerHTML = this.isTouch
+        ? '<span><b>拍照</b>按下快门</span><span><b>相机</b>放下相机</span>'
+        : '<span><kbd>E</kbd>拍照</span><span><kbd>Esc</kbd>放下相机</span>';
     }
   }
 
+  /** 手持照片时的按键标识（放置 / 旋转 / 缩放 / 举起相机）。 */
+  setPhotoKeys(visible: boolean) {
+    const state = visible ? (this.isTouch ? 'touch' : 'keys') : 'off';
+    if (state === this.photoKeysState) return;
+    this.photoKeysState = state;
+    this.photoKeys.hidden = !visible;
+    if (!visible) return;
+    this.photoKeys.innerHTML = this.isTouch
+      ? '<span><b>放置</b>贴到墙上</span><span><b>旋转</b>调整角度</span><span><b>相机</b>举起相机</span>'
+      : '<span><kbd>G</kbd>放置照片</span><span><kbd>R</kbd>旋转</span><span><kbd>滚轮</kbd>缩放</span><span><kbd>E</kbd>举起相机</span>';
+  }
+
   setViewfinderSubject(text: string, isSubject: boolean) {
-    this.vfSubject.textContent = text;
+    if (this.vfSubject.textContent !== text) this.vfSubject.textContent = text;
     this.vfSubject.classList.toggle('is-subject', isSubject);
   }
 
   setViewfinderHint(text: string) {
-    this.vfHint.textContent = text;
+    if (this.vfHint.textContent !== text) this.vfHint.textContent = text;
   }
 
   setViewfinderCount(n: number, _max: number) {
@@ -574,6 +598,9 @@ export class UI {
     this.scope.classList.toggle('is-active', active);
     if (active) {
       this.scope.classList.remove('is-locked', 'is-framed');
+      this.scopeKeys.innerHTML = this.isTouch
+        ? '<span><b>返回</b>离开观测镜</span>'
+        : '<span><kbd>Esc</kbd>离开观测镜</span>';
     }
   }
 

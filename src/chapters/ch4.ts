@@ -43,11 +43,6 @@ class FinaleWorld extends Level {
     if (inner) inner.label = '打开红门';
 
     // a standing mirror at the north edge of the exit landing
-    this.addBox(1.0, 2.3, 0.05, 23.75, 5.95, -2.99, m.woodDark, {
-      collider: false,
-      placeable: false,
-      tile: 0.8,
-    });
     const mirror = this.createMirrorSubject({
       id: 'last-mirror',
       center: [23.75, 5.95, -2.93],
@@ -61,6 +56,9 @@ class FinaleWorld extends Level {
       smudges: { count: 8, xSpread: 0.6, yMin: 5.0, ySpan: 1.9 },
     });
     this.lastMirror = mirror.subject;
+
+    // what the mirror shows: the room you started in, seen from its door
+    this.buildStartRoomDiorama();
 
     // wallpaper sealed over the red door: only the last frame opens it
     this.doorSurface = this.createPortalSurface({
@@ -96,6 +94,82 @@ class FinaleWorld extends Level {
       tape.rotation.x = rot;
       this.group.add(tape);
     }
+  }
+
+  /** 镜子里是出发的那间房：地毯、书桌、台灯、绿门。只能透过镜面看到，没有碰撞。 */
+  private buildStartRoomDiorama() {
+    const m = this.mats;
+    const g = new THREE.Group();
+    const x1 = 22.75;
+    const x2 = 24.35;
+    const zNear = -2.96;
+    const zFar = -4.9;
+    const y0 = 5.05;
+    const y1 = 7.1;
+    const w = x2 - x1;
+    const d = zNear - zFar;
+    const h = y1 - y0;
+    const cx = (x1 + x2) / 2;
+    const cy = (y0 + y1) / 2;
+    const cz = (zNear + zFar) / 2;
+    const opt = { collider: false, placeable: false, group: g, cast: false, tile: 1.6 };
+
+    this.addBox(w + 0.24, 0.1, d, cx, y0 - 0.05, cz, m.carpet, opt);
+    this.addBox(0.12, h, d, x1, cy, cz, m.wall, opt);
+    this.addBox(0.12, h, d, x2, cy, cz, m.wall, opt);
+    this.addBox(w + 0.24, 0.1, d, cx, y1 + 0.05, cz, m.ceiling, opt);
+    this.addBox(w + 0.24, h, 0.12, cx, cy, zFar, m.wall, opt);
+    // 镜面两侧的墙面，把镜框围起来
+    this.addBox(0.5, h, 0.05, 23.0, cy, -2.99, m.wall, opt);
+    this.addBox(0.1, h, 0.05, 24.3, cy, -2.99, m.wall, opt);
+
+    // rug
+    const rug = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.95, 1.4),
+      new THREE.MeshStandardMaterial({ map: m.carpet.map, color: 0x8e5b48, roughness: 1 }),
+    );
+    rug.rotation.x = -Math.PI / 2;
+    rug.position.set(23.6, y0 + 0.012, -3.9);
+    g.add(rug);
+
+    // desk, lamp and the camera that was left there
+    this.addBox(0.9, 0.05, 0.5, 23.3, y0 + 0.72, -4.5, m.woodDark, opt);
+    this.addBox(0.05, 0.7, 0.46, 22.88, y0 + 0.35, -4.5, m.woodDark, opt);
+    this.addBox(0.05, 0.7, 0.46, 23.72, y0 + 0.35, -4.5, m.woodDark, opt);
+    this.addBox(0.06, 0.2, 0.06, 23.1, y0 + 0.85, -4.5, m.black, opt);
+    this.addBox(0.2, 0.12, 0.14, 23.1, y0 + 0.99, -4.5, m.lampWarm, opt);
+    this.addBox(0.14, 0.09, 0.08, 23.45, y0 + 0.79, -4.44, m.black, opt);
+    const deskLamp = new THREE.PointLight(0xffc78f, 5, 3.4, 2);
+    deskLamp.position.set(23.1, y0 + 0.95, -4.3);
+    g.add(deskLamp);
+
+    // the green door you walked in through
+    this.addBox(0.86, 2.0, 0.06, 23.9, y0 + 1.0, zFar + 0.09, m.greenPaint, opt);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), m.brass);
+    knob.position.set(23.58, y0 + 1.0, zFar + 0.14);
+    g.add(knob);
+
+    // bed
+    this.addBox(0.7, 0.4, 1.5, 24.0, y0 + 0.2, -3.75, m.fabric, opt);
+    this.addBox(0.5, 0.1, 0.3, 24.0, y0 + 0.45, -4.3, m.cream, opt);
+
+    // ceiling light
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.2), m.lampWarm);
+    panel.rotation.x = Math.PI / 2;
+    panel.position.set(23.6, y1 - 0.01, -3.9);
+    g.add(panel);
+    const ceilingLight = new THREE.PointLight(0xffd9a8, 8, 4.6, 2);
+    ceilingLight.position.set(23.6, y1 - 0.25, -3.9);
+    g.add(ceilingLight);
+
+    g.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.receiveShadow = true;
+        mesh.castShadow = false;
+      }
+    });
+    this.group.add(g);
   }
 }
 
@@ -429,6 +503,6 @@ function buildScript(world: FinaleWorld): ChapterScript {
       },
     },
 
-    titleCard: { title: 'LIMINAL FRAME', subtitle: 'THE LAST FRAME' },
+    titleCard: { title: 'LIMINAL FRAME', subtitle: 'THE LAST FRAME', story: '门后还是门。走到最后一帧，你会回到出发的那间房。' },
   };
 }

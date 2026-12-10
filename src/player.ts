@@ -50,6 +50,11 @@ export class Player {
   private character: ReturnType<typeof createCharacter>;
   private shadowBlob!: THREE.Mesh;
   private raycaster = new THREE.Raycaster();
+  /** 还没抬完的台阶高度（限速抬升，避免一格一格地跳）。 */
+  private liftRemaining = 0;
+  /** 渲染用的平滑高度：跟随物理高度，但把台阶的突变抹平。 */
+  private smoothY = 0;
+  private smoothYReady = false;
 
   constructor(
     scene: THREE.Scene,
@@ -208,9 +213,22 @@ export class Player {
   get eye() {
     return new THREE.Vector3(
       this.body.position.x,
-      this.body.position.y + this.eyeHeight,
+      (this.smoothYReady ? this.smoothY : this.body.position.y) + this.eyeHeight,
       this.body.position.z,
     );
+  }
+
+  private syncSmoothY(dt: number) {
+    const y = this.body.position.y;
+    if (!this.smoothYReady || Math.abs(y - this.smoothY) > 0.8) {
+      this.smoothY = y;
+      this.smoothYReady = true;
+      return;
+    }
+    this.smoothY += (y - this.smoothY) * (1 - Math.exp(-dt * 20));
+    // 视觉滞后最多 7 厘米：既能抹平台阶的突变，又不会让取景/瞄准偏掉
+    const lag = y - this.smoothY;
+    if (Math.abs(lag) > 0.07) this.smoothY = y - Math.sign(lag) * 0.07;
   }
 
   get forward(): THREE.Vector3 {
@@ -224,6 +242,9 @@ export class Player {
 
   teleport(x: number, y: number, z: number, yaw?: number) {
     this.body.position.set(x, y, z);
+    this.smoothY = y;
+    this.smoothYReady = true;
+    this.liftRemaining = 0;
     this.body.velocity.set(0, 0, 0);
     this.body.angularVelocity.set(0, 0, 0);
     if (yaw !== undefined) {
@@ -273,8 +294,9 @@ export class Player {
       const headRes = new CANNON.RaycastResult();
       this.world.raycastClosest(headFrom, headTo, { collisionFilterMask: 1, skipBackfaces: true }, headRes);
       if (!headRes.hasHit) {
-        this.body.position.y = surfaceY + this.radius + 0.025;
-        this.body.velocity.y = Math.max(0, this.body.velocity.y);
+        // 不再瞬移上台阶：记下要抬的高度，由 update 限速抬升
+        const delta = surfaceY + this.radius + 0.025 - this.body.position.y;
+        if (delta > 0) this.liftRemaining = Math.max(this.liftRemaining, delta);
       }
     }
   }
@@ -321,6 +343,15 @@ export class Player {
       this.stepAssist(wish);
     }
 
+    // 台阶限速抬升 + 视觉平滑：走楼梯不再一卡一卡
+    if (this.liftRemaining > 0) {
+      const step = Math.min(this.liftRemaining, dt * 2.8);
+      this.body.position.y += step;
+      this.liftRemaining -= step;
+      if (this.body.velocity.y < 0) this.body.velocity.y = 0;
+    }
+    this.syncSmoothY(dt);
+
     // jump
     if (canMove && input.jump && this.coyote > 0) {
       this.body.velocity.y = 6.35;
@@ -361,7 +392,11 @@ export class Player {
   }
 
   private updateModel(dt: number, wish: THREE.Vector3) {
-    const feet = this.feet;
+    const feet = new THREE.Vector3(
+      this.body.position.x,
+      (this.smoothYReady ? this.smoothY : this.body.position.y) - this.radius,
+      this.body.position.z,
+    );
     this.mesh.position.copy(feet);
     this.mesh.scale.set(1 + this.landSquash * 0.035, 1 - this.landSquash * 0.085, 1 + this.landSquash * 0.035);
 
@@ -408,7 +443,7 @@ export class Player {
     if (this.mode === 'third') {
       const pivot = new THREE.Vector3(
         this.body.position.x,
-        this.body.position.y + 1.1,
+        (this.smoothYReady ? this.smoothY : this.body.position.y) + 1.1,
         this.body.position.z,
       );
       const dir = this.forward;
