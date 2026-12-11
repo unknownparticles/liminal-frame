@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#11100e" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%2312110e'/%3E%3Crect x='14' y='14' width='36' height='40' fill='%23e9e2d2'/%3E%3Crect x='19' y='19' width='26' height='26' fill='%236c6557'/%3E%3C/svg%3E" />
+    <title>LIMINAL FRAME — 失真照相馆</title>
+    <meta name="description" content="A 3D photographic puzzle in an impossible hotel. Photograph the world. Put it somewhere else." />
+    <script type="module" crossorigin src="./assets/index-DBXdVU14.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DOkWxmWG.css">
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game"></canvas>
+
+      <div id="grade" aria-hidden="true">
+        <div class="grade-vignette"></div>
+        <div class="grade-grain"></div>
+        <div class="grade-scan"></div>
+      </div>
+
+      <div id="hud" class="hud is-hidden">
+        <div class="hud-top">
+          <div class="brand">
+            <div class="brand-mark">LF</div>
+            <div class="brand-copy">
+              <strong>LIMINAL FRAME</strong>
+              <span id="brand-sub">ROOM 043 / 03:14</span>
+            </div>
+          </div>
+
+          <div class="chapter">
+            <span class="chapter-num" id="chapter-num">CHAPTER I</span>
+            <span class="chapter-name" id="chapter-name">THE MISSING EXIT</span>
+            <span class="mode-badge" id="mode-badge" hidden>自由模式 · F 切换</span>
+          </div>
+
+          <div class="hud-meta">
+            <div class="hud-meter"><span id="hud-exposures">00</span><em>EXPOSURES</em></div>
+            <div class="hud-meter"><span id="hud-time">00:00</span><em>IN ROOM</em></div>
+          </div>
+        </div>
+
+        <div id="objective" class="objective" aria-live="polite" aria-atomic="true">
+          <div class="objective-rule"></div>
+          <div class="objective-copy">
+            <span class="objective-label">当前目标</span>
+            <p id="objective-text">拿起相机</p>
+            <span id="objective-sub">相机在亮着台灯的书桌上。</span>
+            <button id="btn-guide" class="guide-toggle" type="button" aria-pressed="true">
+              <kbd>H</kbd><span>隐藏目标标记</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="guide-marker" class="guide-marker" hidden aria-hidden="true">
+          <span id="guide-arrow"></span><span id="guide-label"></span>
+        </div>
+
+        <div id="reticle" class="reticle"><span></span><i></i></div>
+
+        <div id="prompt" class="prompt">
+          <span class="key" id="prompt-key">LMB</span>
+          <span class="prompt-text" id="prompt-text"></span>
+        </div>
+
+        <div id="toast" class="toast"><span></span></div>
+        <div id="narration-caption" class="narration-caption" role="status" hidden></div>
+
+        <div id="photo-strip" class="photo-strip" aria-label="Photo inventory"></div>
+
+        <div id="film-status" class="film-status">
+          <span class="film-dot"></span>
+          <span id="film-label">NO CAMERA</span>
+          <em id="film-count">00 / 09</em>
+        </div>
+
+        <div id="viewfinder" class="viewfinder">
+          <div class="vf-mask vf-mask-l"></div>
+          <div class="vf-mask vf-mask-r"></div>
+          <div class="vf-crop">
+            <div class="vf-corner tl"></div>
+            <div class="vf-corner tr"></div>
+            <div class="vf-corner bl"></div>
+            <div class="vf-corner br"></div>
+            <div class="vf-focus" id="vf-focus"></div>
+            <div class="vf-reticle"></div>
+            <div class="vf-subject" id="vf-subject">对准铜框镜子</div>
+            <div class="vf-keys" id="vf-keys"></div>
+          </div>
+          <div class="vf-top-left">POLAROID<sup>®</sup> 600<br /><em>INSTANT FILM · 640 ASA</em></div>
+          <div class="vf-top-right"><span id="vf-mode">PROGRAM</span><br /><em>f/8 · 1/125</em></div>
+          <div class="vf-bottom-left">
+            <span class="vf-live"><i></i>LIVE VIEW</span><br />
+            <em id="vf-hint">将镜子移到准星中央</em>
+          </div>
+          <div class="vf-bottom-right">E 拍照<br /><em>Esc 放下相机</em></div>
+          <div class="vf-frame-count"><span id="vf-count">00</span> / 09</div>
+          <div id="flash" class="flash"></div>
+        </div>
+
+        <div id="scope" class="scope">
+          <div class="scope-bar top"></div>
+          <div class="scope-bar bottom"></div>
+          <div class="scope-body">
+            <div class="scope-reticle">
+              <div class="scope-ring"></div>
+              <div class="scope-cross h"></div>
+              <div class="scope-cross v"></div>
+              <div class="scope-axis" id="scope-axis"></div>
+            </div>
+            <i id="scope-near" class="scope-marker scope-marker-near" aria-hidden="true"></i>
+            <i id="scope-far" class="scope-marker scope-marker-far" aria-hidden="true"></i>
+            <div class="scope-head">
+              <span>观测镜</span>
+            </div>
+            <div class="scope-readout">
+              <div><span>标记偏差</span><b id="scope-offset">0.0000</b></div>
+              <div><span>对齐进度</span><b id="scope-align">0%</b></div>
+            </div>
+            <div class="scope-meter"><i id="scope-meter-fill"></i></div>
+            <div class="scope-foot" id="scope-foot">把菱形移入圆环</div>
+            <div class="scope-keys" id="scope-keys"></div>
+          </div>
+        </div>
+
+        <div id="develop" class="develop">
+          <div class="develop-card">
+            <div class="develop-photo">
+              <canvas id="develop-canvas" width="720" height="880"></canvas>
+              <div id="develop-wash" class="develop-wash"></div>
+            </div>
+            <div class="develop-caption">
+              <span id="develop-label">DEVELOPING</span>
+              <em id="develop-sub">POLAROID 600 · DO NOT SHAKE</em>
+            </div>
+          </div>
+        </div>
+
+        <div id="photo-keys" class="photo-keys" hidden></div>
+
+        <div id="interaction-hint" class="interaction-hint">
+          <div class="ih-keys"><b>WASD</b> MOVE <b>SPACE</b> JUMP <b>LMB</b> GRAB <b>E</b> CAMERA <b>G</b> PLACE <b>ESC</b> PAUSE</div>
+        </div>
+      </div>
+
+      <div id="screen-start" class="screen start">
+        <div class="start-grain"></div>
+        <div class="start-frame"></div>
+        <div class="start-top">
+          <span>A SMALL GAME ABOUT SEEING</span>
+          <span>ROOM&nbsp;043 · 03:14 AM</span>
+        </div>
+        <div class="start-main">
+          <div class="start-kicker"><i></i> AN ANALOG SPACE ODDITY</div>
+          <h1 class="start-title"><span>LIMINAL</span><span>FRAME</span></h1>
+          <div class="start-cn">失真照相馆</div>
+          <p class="start-tag">THE WORLD IS NOT WHAT YOU SEE.</p>
+          <button id="btn-start" class="btn-primary" type="button">
+            <span class="btn-label">进入房间</span>
+            <span class="btn-sub">建议佩戴耳机</span>
+          </button>
+          <button id="btn-free" class="btn-ghost btn-free" type="button">
+            <span class="btn-label">自由模式</span>
+            <span class="btn-sub">任何照片贴到墙上，都是一扇门</span>
+          </button>
+          <div class="start-note">
+            <span class="start-note-line"></span>
+            <p>You have a camera. The room has an exit.<br />They are not in the same place.</p>
+            <p class="start-story">你带着一台拍立得住进 043 房。房里的出口不在任何一张照片上——直到你把它拍下来，贴到墙上。<br />任何表面都能贴照片，任何地方都能拍。空间是你自己贴出来的。</p>
+          </div>
+          <div class="chapter-select">
+            <h3>CHAPTERS</h3>
+            <ul class="chapter-list" id="chapter-list"></ul>
+          </div>
+        </div>
+
+        <aside class="start-side">
+          <div class="side-block">
+            <h3>HOW TO SEE</h3>
+            <ul class="controls-list">
+              <li><kbd>W A S D</kbd><span>walk</span></li>
+              <li><kbd>MOUSE</kbd><span>look</span></li>
+              <li><kbd>SPACE</kbd><span>jump</span></li>
+              <li><kbd>LMB</kbd><span>grab / interact</span></li>
+              <li><kbd>E</kbd><span>raise camera / expose</span></li>
+              <li><kbd>1 — 9</kbd><span>choose photograph</span></li>
+              <li><kbd>R / WHEEL</kbd><span>rotate / resize photo</span></li>
+              <li><kbd>G</kbd><span>place photograph</span></li>
+              <li><kbd>Esc</kbd><span>放下相机或暂停</span></li>
+              <li><kbd>H</kbd><span>显示或隐藏目标标记</span></li>
+            </ul>
+          </div>
+          <div class="side-block side-tip">
+            <h3>A NOTE FROM THE MANAGEMENT</h3>
+            <p>Photographs may be placed on any surface. Some surfaces remember what was photographed.</p>
+            <p class="side-tip-dim">Touch screens are supported.</p>
+          </div>
+        </aside>
+
+        <div class="start-foot">
+          <span>LIMINAL FRAME © 1974—FOREVER</span>
+          <span>FOUND FOOTAGE / UNFOUND ROOM</span>
+        </div>
+      </div>
+
+      <div id="screen-pause" class="screen pause is-hidden">
+        <div class="pause-panel">
+          <span class="pause-kicker">THE ROOM WAITS</span>
+          <h2>PAUSED</h2>
+          <div class="pause-stats">
+            <div><span>EXPOSURES</span><b id="pause-exposures">0</b></div>
+            <div><span>TIME IN ROOM</span><b id="pause-time">00:00</b></div>
+            <div><span>当前目标</span><b id="pause-objective">—</b></div>
+          </div>
+          <div class="pause-controls">
+            <div><kbd>WASD</kbd> move <kbd>MOUSE</kbd> look <kbd>SPACE</kbd> jump</div>
+            <div><kbd>LMB</kbd> grab / interact <kbd>E</kbd> camera <kbd>G</kbd> place</div>
+            <div><kbd>1–9</kbd> choose photo <kbd>R</kbd> rotate <kbd>WHEEL</kbd> resize <kbd>ESC</kbd> pause</div>
+          </div>
+          <label class="narration-setting">
+            <span>AI 旁白</span>
+            <select id="narration-language">
+              <option value="zh">简体中文</option>
+              <option value="en" lang="en">English</option>
+              <option value="off">关闭</option>
+            </select>
+          </label>
+          <div class="pause-actions">
+            <button id="btn-resume" class="btn-ghost" type="button">RESUME</button>
+            <button id="btn-restart" class="btn-ghost btn-danger" type="button">START OVER</button>
+          </div>
+          <p class="pause-foot">THE WORLD IS NOT WHAT YOU SEE.</p>
+        </div>
+      </div>
+
+      <div id="screen-ending" class="screen ending is-hidden">
+        <div class="ending-light"></div>
+        <div class="ending-content">
+          <span class="ending-kicker" id="end-kicker">ROOM 043 — NO LONGER FOUND</span>
+          <h2 class="ending-title" id="end-title">THE MISSING<br /><i>EXIT</i></h2>
+          <p class="ending-line" id="end-line">You did not find the way out.<br />You made one.</p>
+          <div class="ending-stats">
+            <div><span>TIME IN ROOM</span><b id="end-time">00:00</b></div>
+            <div><span>EXPOSURES</span><b id="end-exposures">0</b></div>
+            <div><span>PHOTOGRAPHS PLACED</span><b id="end-placed">0</b></div>
+          </div>
+          <p class="ending-quote" id="end-quote">“THE WORLD IS NOT WHAT YOU SEE.<br />IT IS WHAT YOU PUT ON THE WALL.”</p>
+          <button id="btn-replay" class="btn-primary" type="button">
+            <span class="btn-label" id="end-button-label">RETURN TO ROOM 043</span>
+            <span class="btn-sub" id="end-button-sub">it will not be exactly the same</span>
+          </button>
+          <span class="ending-sig">LIMINAL FRAME — A POSTCARD FROM ELSEWHERE</span>
+        </div>
+      </div>
+
+      <div id="screen-chapter-complete" class="screen chapter-complete is-hidden">
+        <div class="cc-panel">
+          <span class="cc-kicker">CHAPTER COMPLETE</span>
+          <h2 class="cc-title" id="cc-title">THE MISSING EXIT</h2>
+          <p class="cc-line" id="cc-line">The room lets you go.</p>
+          <div class="cc-stats">
+            <div><span>TIME IN ROOM</span><b id="cc-time">00:00</b></div>
+            <div><span>EXPOSURES</span><b id="cc-exposures">0</b></div>
+            <div><span>PHOTOGRAPHS PLACED</span><b id="cc-placed">0</b></div>
+          </div>
+          <button id="btn-next-chapter" class="btn-primary" type="button">
+            <span class="btn-label" id="cc-next-label">继续</span>
+            <span class="btn-sub" id="cc-next-sub">NEXT CHAPTER</span>
+          </button>
+          <span class="cc-sig">LIMINAL FRAME</span>
+        </div>
+      </div>
+
+      <div id="mobile" class="mobile is-hidden">
+        <button id="mobile-pause" class="mobile-pause" type="button" aria-label="Pause">II</button>
+        <div id="stick" class="stick">
+          <div class="stick-ring"></div>
+          <div id="stick-knob" class="stick-knob"></div>
+        </div>
+        <div class="m-buttons">
+          <button class="m-btn m-btn-small" data-action="jump" type="button">跳跃</button>
+          <button class="m-btn m-btn-cam" data-action="camera" type="button">相机</button>
+          <button class="m-btn m-btn-photo" data-action="shoot" type="button">拍照</button>
+          <button class="m-btn m-btn-small" data-action="place" type="button">放置</button>
+          <button id="mobile-rotate" class="m-btn m-btn-small" data-action="rotate" type="button" hidden>旋转</button>
+          <button class="m-btn m-btn-small" data-action="interact" type="button">交互</button>
+        </div>
+        <div id="mobile-strip" class="mobile-strip"></div>
+      </div>
+
+      <div id="whiteout" class="whiteout"></div>
+      <div id="fade" class="fade"></div>
+      <div id="title-card" class="title-card"><span>LIMINAL FRAME</span><em>THE MISSING EXIT</em><p id="title-card-story"></p></div>
+    </div>
+  </body>
+</html>
