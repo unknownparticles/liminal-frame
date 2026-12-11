@@ -16,7 +16,32 @@ export interface PhotoItem {
   texture: THREE.CanvasTexture;
   url: string;
   index: number;
+  /** 拍下这张照片时的机位（自由模式里，门就通向这里）。 */
+  pose: { position: THREE.Vector3; direction: THREE.Vector3; fov: number };
 }
+
+/** 自由模式里的「照片门」：贴在墙上，门后是照片里的那个地方。 */
+export interface PhotoDoor {
+  id: number;
+  item: PhotoItem;
+  group: THREE.Group;
+  quad: THREE.Mesh;
+  staticMat: THREE.MeshBasicMaterial;
+  liveMat: THREE.MeshBasicMaterial | null;
+  target: THREE.WebGLRenderTarget | null;
+  camera: THREE.PerspectiveCamera;
+  center: THREE.Vector3;
+  normal: THREE.Vector3;
+  right: THREE.Vector3;
+  up: THREE.Vector3;
+  width: number;
+  height: number;
+  elapsed: number;
+}
+
+const DOOR_WIDTH = 1.1;
+const DOOR_HEIGHT = 2.0;
+const MAX_DOORS = 8;
 
 /** 照片系统的配置（由章节脚本提供）。 */
 export interface PhotoSystemConfig {
@@ -122,6 +147,12 @@ export class PhotoSystem {
   onPortalOpened?: (surface: PortalSurface) => void;
   onPortalComplete?: (surface: PortalSurface) => void;
   onPlaced?: (item: PhotoItem) => void;
+
+  /** 自由模式：任何照片贴到任何墙面都会变成门。 */
+  freeMode = false;
+  readonly doors: PhotoDoor[] = [];
+  private nextDoorId = 1;
+  private doorScratch = new THREE.Vector3();
 
   private world: ChapterWorld;
   private player: Player;
@@ -349,6 +380,11 @@ export class PhotoSystem {
       texture,
       url: canvas.toDataURL('image/jpeg', 0.82),
       index: this.items.length,
+      pose: {
+        position: worldPos.clone(),
+        direction: new THREE.Vector3(0, 0, -1).applyQuaternion(worldQuat).normalize(),
+        fov: this.photoCam.fov,
+      },
     };
     return item;
   }
@@ -553,6 +589,18 @@ export class PhotoSystem {
       return;
     }
 
+    // 照片门：从相纸大小鼓到门洞大小
+    for (const door of this.doors) {
+      if (door.elapsed >= 1.2) continue;
+      door.elapsed += dt;
+      const e = 1 - Math.pow(1 - clamp01(door.elapsed / 0.8), 3);
+      door.quad.scale.set(
+        THREE.MathUtils.lerp(0.4 / door.width, 1, e),
+        THREE.MathUtils.lerp(0.49 / door.height, 1, e),
+        1,
+      );
+    }
+
     const item = this.selectedItem;
     if (!allowPlacement || !this.hasCamera || !item) {
       this.clearPreview();
@@ -626,7 +674,7 @@ export class PhotoSystem {
     this.ghostGlow.rotation.z += dt * 0.1;
   }
 
-  place(): 'portal' | 'placed' | 'none' {
+  place(): 'portal' | 'placed' | 'door' | 'none' {
     const item = this.selectedItem;
     if (!item || !this.placement) return 'none';
     if (this.placement.special) {
@@ -634,6 +682,18 @@ export class PhotoSystem {
       if (!surface) return 'none';
       this.startPortal(item, surface);
       return 'portal';
+    }
+    if (this.freeMode) {
+      // 只在接近竖直的墙面上开门；地板和天花板仍然按普通贴放处理
+      const door = Math.abs(this.placement.normal.y) < 0.5
+        ? this.startDoor(item, this.placement.point, this.placement.normal)
+        : null;
+      if (!door) return 'none';
+      this.removeSelected();
+      this.clearPreview();
+      this.placedCount++;
+      this.onPlaced?.(item);
+      return 'door';
     }
     this.placePlain(item, this.placement.point, this.placement.normal, this.sizeScale);
     this.removeSelected();
@@ -727,6 +787,123 @@ export class PhotoSystem {
     this.portalSequence = { t: 0, opened: false, group, plane, material, glow, from, to, fromRotation, toRotation, surface };
   }
 
+  /**
+   * 自由模式：把照片贴成一扇门。门从脚下的地面立起来，门后是拍下这张照片时站的地方。
+   * 墙面太斜（地板 / 天花板）或门太多时返回 null。
+   */
+  private startDoor(item: PhotoItem, point: THREE.Vector3, normal: THREE.Vector3): PhotoDoor | null {
+    if (this.doors.length >= MAX_DOORS) return null;
+    const n = normal.clone().normalize();
+    const floorY = Math.max(this.player.feet.y, point.y - 2.4);
+    const center = new THREE.Vector3(
+      point.x + n.x * 0.03,
+      floorY + 0.02 + DOOR_HEIGHT / 2,
+      point.z + n.z * 0.03,
+    );
+
+    const group = new THREE.Group();
+    const staticMat = new THREE.MeshBasicMaterial({ map: item.texture, toneMapped: false });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(DOOR_WIDTH, DOOR_HEIGHT), staticMat);
+    quad.scale.set(0.4 / DOOR_WIDTH, 0.49 / DOOR_HEIGHT, 1);
+    group.add(quad);
+
+    const brass = this.world.mats.brass;
+    const t = 0.05;
+    const top = new THREE.Mesh(new THREE.BoxGeometry(DOOR_WIDTH + t * 2, t, 0.06), brass);
+    top.position.set(0, DOOR_HEIGHT / 2 + t / 2, 0.01);
+    const left = new THREE.Mesh(new THREE.BoxGeometry(t, DOOR_HEIGHT, 0.06), brass);
+    left.position.set(-DOOR_WIDTH / 2 - t / 2, 0, 0.01);
+    const right = new THREE.Mesh(new THREE.BoxGeometry(t, DOOR_HEIGHT, 0.06), brass);
+    right.position.set(DOOR_WIDTH / 2 + t / 2, 0, 0.01);
+    group.add(top, left, right);
+
+    const direction = this.player.camera.getWorldDirection(new THREE.Vector3());
+    this.orientToSurface(group, n, direction);
+    group.position.copy(center);
+    this.world.group.add(group);
+
+    const camera = new THREE.PerspectiveCamera(item.pose.fov, DOOR_WIDTH / DOOR_HEIGHT, 0.05, 60);
+    camera.position.copy(item.pose.position);
+    camera.lookAt(item.pose.position.clone().add(item.pose.direction));
+    camera.updateMatrixWorld();
+
+    const door: PhotoDoor = {
+      id: this.nextDoorId++,
+      item,
+      group,
+      quad,
+      staticMat,
+      liveMat: null,
+      target: null,
+      camera,
+      center,
+      normal: n,
+      right: new THREE.Vector3(1, 0, 0).applyQuaternion(group.quaternion),
+      up: new THREE.Vector3(0, 1, 0).applyQuaternion(group.quaternion),
+      width: DOOR_WIDTH,
+      height: DOOR_HEIGHT,
+      elapsed: 0,
+    };
+    this.doors.push(door);
+    return door;
+  }
+
+  /** 玩家是否正贴在一扇照片门上（贴上去就算走进门里）。 */
+  doorTrigger(p: THREE.Vector3): PhotoDoor | null {
+    for (const d of this.doors) {
+      if (d.elapsed < 1.0) continue;
+      const rel = this.doorScratch.subVectors(p, d.center);
+      const along = rel.dot(d.normal);
+      if (along < -0.3 || along > 0.62) continue;
+      if (Math.abs(rel.dot(d.right)) > d.width / 2 + 0.1) continue;
+      const v = rel.dot(d.up);
+      if (v < -d.height / 2 - 0.3 || v > d.height / 2 + 0.2) continue;
+      return d;
+    }
+    return null;
+  }
+
+  /**
+   * 自由模式：把门后的地方实时渲染到门上（每帧最多两扇，其余显示静态照片）。
+   * 渲染时先藏起所有门，避免把门自己的贴图再画进门里。
+   */
+  renderDoorViews(renderer: THREE.WebGLRenderer, scene: THREE.Scene, from: THREE.Vector3) {
+    if (!this.doors.length) return;
+    const live = new Set(
+      this.doors
+        .map((d) => ({ d, dist: d.center.distanceTo(from) }))
+        .sort((a, b) => a.dist - b.dist)
+        .slice(0, 2)
+        .map((r) => r.d),
+    );
+    const autoUpdate = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    const hidden: THREE.Object3D[] = [];
+    for (const d of this.doors) {
+      if (d.group.visible) {
+        d.group.visible = false;
+        hidden.push(d.group);
+      }
+    }
+    for (const d of this.doors) {
+      if (!live.has(d) || d.elapsed < 1.0) {
+        if (d.quad.material !== d.staticMat) d.quad.material = d.staticMat;
+        continue;
+      }
+      if (!d.target || !d.liveMat) {
+        d.target = new THREE.WebGLRenderTarget(320, 576);
+        d.liveMat = new THREE.MeshBasicMaterial({ map: d.target.texture });
+      }
+      renderer.setRenderTarget(d.target);
+      renderer.render(scene, d.camera);
+      renderer.setRenderTarget(null);
+      const liveMat = d.liveMat;
+      if (d.quad.material !== liveMat) d.quad.material = liveMat;
+    }
+    for (const o of hidden) o.visible = true;
+    renderer.shadowMap.autoUpdate = autoUpdate;
+  }
+
   /** 取景器里是否对准了某个可拍摄主体（返回最近的一个）。 */
   detectSubject(): PhotoSubject | null {
     this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.player.camera);
@@ -772,6 +949,18 @@ export class PhotoSystem {
     this.heldPhoto.removeFromParent();
     this.heldPhoto.geometry.dispose();
     (this.heldPhoto.material as THREE.Material).dispose();
+    for (const door of this.doors) {
+      door.group.removeFromParent();
+      door.group.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry.dispose();
+      });
+      door.staticMat.dispose();
+      door.liveMat?.dispose();
+      door.target?.dispose();
+    }
+    this.doors.length = 0;
     if (this.portalSequence) {
       this.portalSequence.group.removeFromParent();
       this.portalSequence = null;

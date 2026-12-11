@@ -3,6 +3,7 @@ import type { EndingScreen } from './chapter';
 
 export interface UIHandlers {
   onStart: () => void;
+  onFreeMode: () => void;
   onResume: () => void;
   onRestart: () => void;
   onSelectPhoto: (index: number) => void;
@@ -132,6 +133,7 @@ export class UI {
 
   constructor() {
     this.bindButton('btn-start', () => this.handlers?.onStart());
+    this.bindButton('btn-free', () => this.handlers?.onFreeMode());
     this.bindButton('btn-resume', () => this.handlers?.onResume());
     this.bindButton('btn-restart', () => this.handlers?.onRestart());
     this.bindButton('btn-replay', () => this.handlers?.onRestart());
@@ -633,6 +635,12 @@ export class UI {
     this.mobileStrip.querySelectorAll<HTMLElement>('.strip-photo').forEach((el) => {
       el.classList.toggle('is-selected', Number(el.dataset.index) === index);
     });
+  }
+
+  /** 右上角的「自由模式」徽标。 */
+  setModeBadge(free: boolean) {
+    const el = document.getElementById('mode-badge');
+    if (el) el.hidden = !free;
   }
 
   setInteractionHintVisible(v: boolean) {

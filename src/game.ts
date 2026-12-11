@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Player } from './player';
-import { PhotoSystem, type PhotoItem } from './photos';
+import { PhotoSystem, type PhotoDoor, type PhotoItem } from './photos';
 import { UI } from './ui';
 import { Input } from './input';
 import { AudioEngine } from './audio';
@@ -171,6 +171,11 @@ export class Game {
   private suppressPauseUntil = 0;
   private endingCinematic = false;
 
+  /** 自由模式：任何照片贴到任何墙上都会变成门。 */
+  private freeMode = false;
+  private doorCooldown = 0;
+  private doorProbe = new THREE.Vector3();
+
   private shake = 0;
   private fovBoost = 0;
   private loopTeleporting = false;
@@ -277,6 +282,7 @@ export class Game {
       serialPrefix: script.photo?.serialPrefix ?? '000',
       fallbackLabel: script.photo?.label ?? (() => 'LIMINAL FRAME'),
     });
+    this.photos.freeMode = this.freeMode;
     // 照片系统 → 引擎的回调（贴到传送面后通道展开 / 演出收尾）
     this.photos.onPortalOpened = (surface) => this.onPortalOpened(surface);
     this.photos.onPortalComplete = (surface) => this.onPortalComplete(surface);
@@ -378,6 +384,7 @@ export class Game {
   private wireUI() {
     this.ui.handlers = {
       onStart: () => this.startGame(),
+      onFreeMode: () => this.startGame(true),
       onResume: () => this.resume(),
       onRestart: () => window.location.reload(),
       onSelectPhoto: (i) => {
@@ -524,12 +531,47 @@ export class Game {
   /*  state                                                             */
   /* ------------------------------------------------------------------ */
 
-  private startGame() {
+  private startGame(free = false) {
     if (this.started) return;
     this.started = true;
+    this.freeMode = free;
+    this.photos.freeMode = free;
+    this.ui.setModeBadge(free);
     this.audio.init();
     this.audio.startAmbient();
     this.beginPlay();
+    if (free) {
+      this.ui.toast('自由模式：任何照片贴到任何墙上，都会变成一扇通往照片里那个地方的门。', 6500);
+    }
+  }
+
+  private setFreeMode(v: boolean) {
+    this.freeMode = v;
+    this.photos.freeMode = v;
+    this.ui.setModeBadge(v);
+    this.ui.toast(v
+      ? '自由模式已开启：照片贴到墙上就是门。'
+      : '自由模式已关闭：回到章节解谜。', 3600);
+  }
+
+  /** 自由模式：走进一扇照片门，回到拍下这张照片时站的地方。 */
+  private enterDoor(door: PhotoDoor) {
+    this.doorCooldown = 1.8;
+    this.player.freeze(true);
+    this.ui.fade(true);
+    this.audio.loop();
+    const pose = door.item.pose;
+    window.setTimeout(() => {
+      this.player.teleport(pose.position.x, pose.position.y - this.player.eyeHeight, pose.position.z);
+      const dir = pose.direction;
+      this.player.yaw = Math.atan2(-dir.x, -dir.z);
+      this.player.pitch = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1));
+      this.ui.toast('你走进了照片里。', 2800);
+    }, 420);
+    window.setTimeout(() => {
+      this.ui.fade(false);
+      this.player.freeze(false);
+    }, 950);
   }
 
   private beginPlay() {
@@ -678,6 +720,9 @@ export class Game {
       this.world.update(raw, this.time);
     }
 
+    if (this.freeMode && this.state === 'playing' && this.photos.doors.length) {
+      this.photos.renderDoorViews(this.renderer, this.world.scene, this.camera.position);
+    }
     this.composer.render();
     this.redraw = false;
     this.input.endFrame();
@@ -784,6 +829,15 @@ export class Game {
     this.world.world.step(1 / 60, dt, 4);
     this.world.update(dt, this.elapsed);
 
+    if (this.freeMode) {
+      this.doorCooldown = Math.max(0, this.doorCooldown - dt);
+      if (this.doorCooldown <= 0 && !this.portalCinematic && this.developing <= 0 && !this.loopTeleporting) {
+        const bp = this.player.body.position;
+        const door = this.photos.doorTrigger(this.doorProbe.set(bp.x, bp.y, bp.z));
+        if (door) this.enterDoor(door);
+      }
+    }
+
     const allowPlacement =
       !this.cameraMode &&
       !this.grabbed &&
@@ -864,6 +918,7 @@ export class Game {
 
   private handleActions(dt: number) {
     if (this.input.pressed.has('KeyH')) this.toggleGuide();
+    if (this.input.pressed.has('KeyF')) this.setFreeMode(!this.freeMode);
     if (this.input.pressed.has('Escape')) {
       if (this.cameraMode) {
         this.exitViewfinder();
@@ -1068,9 +1123,15 @@ export class Game {
     if (result === 'portal') {
       const surface = this.surfaceById(surfaceId);
       if (surface) this.startPortalCinematic(surface);
+    } else if (result === 'door') {
+      this.audio.door();
+      this.ui.toast('照片成了门。走进去，就是照片里的地方。', 4200);
     } else if (result === 'placed') {
       this.audio.pickup();
       if (item) this.script.onPhotoPlaced?.(item, this.chapterContext, surfaceId);
+    } else if (this.freeMode && this.photos.placement) {
+      this.audio.error();
+      this.ui.toast('这里开不了门：只能贴在墙上，而且墙上的门最多 8 扇。', 3200);
     }
   }
 
@@ -1208,6 +1269,11 @@ export class Game {
       return;
     }
     if (allowPlacement && placement) {
+      if (this.freeMode) {
+        this.ui.setPrompt(this.ui.isTouch ? '放置' : 'G', '把照片贴成门 · 走进去就是照片里的地方', true);
+        this.ui.setReticle(true, true);
+        return;
+      }
       const surface = this.surfaceById(placement.surfaceId);
       if (surface) {
         const reject = this.script.placementReject?.(this.chapterContext, surface);
