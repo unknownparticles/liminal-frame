@@ -83,6 +83,8 @@ function load(i:number){
   respawn();audio.setMusic('ch'+(index+1));flash()
 }
 function menu(win=false){
+  freeLook=false
+  if(document.pointerLockElement===canvas)document.exitPointerLock()
   won=win;keys.clear();stick.set(0,0)
   dialog.querySelector('h2')!.textContent=win?(index===3?'群岛已连成一片':'抵达彼岸'):'旅途暂停'
   if(!win)story.pause()
@@ -304,7 +306,29 @@ function follow(){
   camera.updateMatrixWorld()
 }
 let drag:{x:number,y:number,id:number,moved:boolean}|undefined
+const locked=()=>document.pointerLockElement===canvas
+let freeLook=false
+function useFreeLook(){freeLook=!dialog.open&&document.hasFocus()&&!locked()}
+function look(dx:number,dy:number,orbit:boolean){
+  if(mode==='walk'||orbit){
+    yaw-=dx*.004;pitch=clamp(pitch+dy*.0035,-.08,.98)
+  }else{
+    selection.x=clamp(selection.x+dx,0,innerWidth)
+    selection.y=clamp(selection.y+dy,0,innerHeight)
+  }
+}
+document.addEventListener('pointerlockchange',()=>{drag=undefined;freeLook=false})
+document.addEventListener('pointerlockerror',useFreeLook)
+document.addEventListener('mousemove',e=>{
+  if(!dialog.open&&(locked()||(freeLook&&e.target===canvas&&!drag)))
+    look(e.movementX,e.movementY,!!(e.buttons&2))
+})
+document.addEventListener('mousedown',e=>{
+  if(!locked()||dialog.open)return
+  if(e.button===0)action()
+})
 canvas.onpointerdown=e=>{
+  if(locked())return
   canvas.setPointerCapture(e.pointerId)
   drag={x:e.clientX,y:e.clientY,id:e.pointerId,moved:false}
 }
@@ -312,18 +336,16 @@ canvas.onpointermove=e=>{
   if(!drag||drag.id!==e.pointerId)return
   const dx=e.clientX-drag.x,dy=e.clientY-drag.y
   if(Math.abs(dx)+Math.abs(dy)>1)drag.moved=true
-  if(mode==='walk'||e.buttons===2){
-    yaw-=dx*.005;pitch=clamp(pitch+dy*.004,-.08,.98)
-  }else{
-    selection.x=clamp(selection.x+dx,0,innerWidth)
-    selection.y=clamp(selection.y+dy,0,innerHeight)
-  }
+  look(dx,dy,e.buttons===2)
   drag.x=e.clientX;drag.y=e.clientY
 }
 canvas.onpointerup=e=>{
   if(drag&&!drag.moved&&e.button===0){
-    if(mode!=='walk'){selection.set(e.clientX,e.clientY);aim()}
-    else if(nearBlock()||map.across&&!removeCopy)action()
+    if(freeLook&&e.pointerType==='mouse')action()
+    else if(mode!=='walk'){selection.set(e.clientX,e.clientY);aim()}
+    else if(e.pointerType==='mouse'){
+      try { canvas.requestPointerLock()?.catch(useFreeLook) } catch { useFreeLook() }
+    }else if(nearBlock()||map.across&&!removeCopy)action()
   }
   drag=undefined
 }
@@ -355,11 +377,14 @@ addEventListener('keydown',e=>{
     case 'KeyQ':turn();break
     case 'KeyZ':if(mode==='walk')undo();break
     case 'KeyR':load(index);break
-    case 'Escape':e.preventDefault();if(mode==='walk')menu();else cancel();break
+    case 'Escape':
+      if(locked()){document.exitPointerLock();break}
+      if(freeLook){freeLook=false;break}
+      e.preventDefault();if(mode==='walk')menu();else cancel();break
   }
 })
 addEventListener('keyup',e=>keys.delete(e.code))
-addEventListener('blur',()=>{keys.clear();releaseStick();drag=undefined})
+addEventListener('blur',()=>{keys.clear();releaseStick();drag=undefined;freeLook=false})
 load(0)
 let previousTime=performance.now()
 function simulate(dt:number){

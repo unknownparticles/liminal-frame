@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="theme-color" content="#9fdcf9">
+  <title>失真照相馆 · 风中的群岛</title>
+  <script type="module" crossorigin src="./assets/index-BeCqvuGT.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/cannon-es-ZQ1q5hg7.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-Ntf-R3gA.css">
+</head>
+<body>
+  <canvas id="game" aria-label="风中的群岛"></canvas>
+  <header><div id="chapter"><strong id="num"></strong><h1></h1></div><div id="tools">
+    <button id="sound" title="声音"></button>
+    <button id="reset" title="重玩本关"><i data-lucide="rotate-ccw"></i></button>
+    <button id="pause" title="暂停"><i data-lucide="pause"></i></button>
+  </div></header>
+  <div id="finder" hidden><b></b><b></b><b></b><b></b><span id="count"></span></div>
+  <canvas id="print" hidden></canvas>
+  <div id="stick"><b></b></div>
+  <button id="jump" title="跳跃"><i data-lucide="arrow-big-up"></i></button>
+  <div id="toolbar">
+    <button id="cancel" title="取消" hidden><i data-lucide="x"></i></button>
+    <button id="primary"></button>
+    <button id="turn" title="旋转" hidden><i data-lucide="rotate-cw"></i></button>
+    <button id="undo" title="撤回" hidden><i data-lucide="undo-2"></i></button>
+  </div>
+  <output id="message" role="status"></output>
+  <div id="caption" role="status"></div>
+  <audio id="voice" preload="auto"></audio>
+  <div id="flash"></div>
+  <dialog aria-labelledby="status">
+    <figure><img id="postcard" alt=""><figcaption></figcaption></figure>
+    <section>
+      <h2 id="status"></h2><div id="levels"></div>
+      <button id="resume"></button>
+      <small>旁白由 AI 合成</small>
+    </section>
+  </dialog>
+</body></html>
