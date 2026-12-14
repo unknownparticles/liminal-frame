@@ -83,13 +83,16 @@ export function level(index:number){
     if(body)world.removeBody(body)
     body=undefined
   }
+  const marks:T.Mesh[]=[]
+  const ready=new T.MeshStandardMaterial({color:0x57ffb5,emissive:0x197555})
+  const idle=new T.MeshStandardMaterial({color:milk})
   if(weight){
     if(index===3)start.x=2.1
     tube(fixed,dark,plate.x,.048,plate.z,1.42,1.49,.096,32)
     tube(pad,red,0,.126,0,1.22,1.26,.115,32)
     for(let i=0;i<12;i++){
       const tick=group(pad);tick.rotation.y=i*Math.PI/6
-      box(tick,milk,0,.191,1.07,.07,.022,.206)
+      marks.push(box(tick,milk,0,.191,1.07,.108,.022,.216))
     }
     box(pad,milk,0,.19,0,.58,.03,.58).rotation.y=Math.PI/4
     box(block,gold,0,0,0,1,1,1,.067)
@@ -113,11 +116,14 @@ export function level(index:number){
       animate(dt,time,camera)
       world.step(1/90,dt,7)
       if(body){
-        block.position.copy(body.position as unknown as T.Vector3)
+        block.position.set(body.position.x,body.position.y,body.position.z)
         if(block.position.y < -9)drop(start,.84)
       }
       const p=block.position
-      pressed=!!body&&Math.hypot(p.x-plate.x,p.z-plate.z)<1.12&&size>=1.38&&Math.abs(p.y-size/2)<.08
+      const centered=Math.hypot(p.x-plate.x,p.z-plate.z)<1.12
+      const fraction=centered?Math.min(1,(block.scale.x/1.38)**3):0
+      marks.forEach((m,i)=>m.material=i<Math.floor(fraction*12)?ready:idle)
+      pressed=!!body&&fraction===1&&Math.abs(p.y-size/2)<.08
       pad.position.y=pressed?-.095:0
       progress=T.MathUtils.damp(progress,!weight||pressed?1:0,7,dt)
       door.scale.y=Math.max(.001,1-progress)

@@ -193,7 +193,9 @@ function action(){
   if(mode==='hold'){
     aim()
     if(!valid){say('离自己太近了');return}
-    map.drop(target,edge);audio.pickup();mode='walk';return
+    map.drop(target,edge);audio.pickup();mode='walk'
+    if(target.distanceTo(map.plate)<1.3&&edge<1.38)say('重量不足')
+    return
   }
   if(nearBlock()){
     origin.copy(map.block.position);originalSize=map.size
@@ -235,8 +237,8 @@ function move(dt:number){
     yaw+=(key('ArrowLeft')-key('ArrowRight'))*dt*1.85
     pitch=clamp(pitch+dt*(key('ArrowDown')-key('ArrowUp')),-.08,.98)
   }else{
-    selection.x+=dt*370*(key('ArrowRight')-key('ArrowLeft'))
-    selection.y+=dt*370*(key('ArrowDown')-key('ArrowUp'))
+    selection.x=clamp(selection.x+dt*370*(key('ArrowRight')-key('ArrowLeft')),0,innerWidth)
+    selection.y=clamp(selection.y+dt*370*(key('ArrowDown')-key('ArrowUp')),0,innerHeight)
   }
   const speed=keys.has('ShiftLeft')?7:5.2
   v.x=T.MathUtils.damp(v.x,input.x*speed,ground?16:7,dt)
@@ -323,9 +325,10 @@ function joystick(e:PointerEvent){
   stick.set(e.clientX-b.x-b.width/2,e.clientY-b.y-b.height/2).divideScalar(32).clampLength(0,1)
   pad.firstElementChild!.setAttribute('style','transform:translate('+stick.x*30+'px,'+stick.y*30+'px)')
 }
-pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);joystick(e)}
+pad.onpointerdown=e=>{if(!pad.hasPointerCapture(e.pointerId)){pad.setPointerCapture(e.pointerId);joystick(e)}}
 pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))joystick(e)}
-pad.onlostpointercapture=()=>{stick.set(0,0);pad.firstElementChild!.removeAttribute('style')}
+function releaseStick(){stick.set(0,0);pad.firstElementChild!.removeAttribute('style')}
+pad.onlostpointercapture=releaseStick
 byId('jump').onpointerdown=()=>buffer=.16
 addEventListener('keydown',e=>{
   if(dialog.open||e.metaKey||e.ctrlKey||e.altKey)return
@@ -342,7 +345,7 @@ addEventListener('keydown',e=>{
   }
 })
 addEventListener('keyup',e=>keys.delete(e.code))
-addEventListener('blur',()=>{keys.clear();stick.set(0,0);drag=undefined})
+addEventListener('blur',()=>{keys.clear();releaseStick();drag=undefined})
 load(0)
 let previousTime=performance.now()
 function simulate(dt:number){

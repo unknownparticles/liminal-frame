@@ -81,7 +81,32 @@ export function landscape(scene:T.Scene,index:number){
   }
   const wind=rock(fixed,13.2,1.1,-12.8,8,7)
   tree(wind,-2.8,0,1.1,1.1);tree(wind,2.3,0,1.6,.72)
-  mill(wind,.1,0,0,1.06)
+  if(index===0)mill(wind,.1,0,0,1.06)
+  if(index===1||index===3){
+    const tower=group(wind)
+    tower.scale.setScalar(index===3?1.12:.82)
+    for(let i=0;i<6;i++)
+      tube(tower,i%2?milk:red,0,.69+i*1.38,0,2-.155*(i+1),2-.155*i,1.38)
+    tube(tower,dark,0,8.35,0,1.68,1.64,.22)
+    tube(tower,gold,0,9.25,0,1,1,1.6)
+    tube(tower,red,0,10.56,0,.06,1.58,1.18)
+    for(let i=0;i<10;i++){
+      const bar=group(tower);bar.rotation.y=i*Math.PI/5
+      box(bar,dark,0,9.25,1,.12,1.7,.12)
+      box(bar,dark,0,8.78,1.58,.07,.76,.07)
+    }
+    tube(tower,dark,0,9.12,0,1.63,1.63,.046)
+    box(tower,teal,0,1.12,1.87,.95,2.24,.26,.09)
+  }
+  if(index===2){
+    for(let i=0;i<3;i++)for(const z of [-1.8,1.8]){
+      const x=(i-1)*2.74
+      tube(wind,milk,x,3.7,z,.46,.58,7.4,10)
+      for(const y of [.24,7.25])box(wind,stone,x,y,z,1.42,.48,1.42)
+    }
+    box(wind,milk,0,7.84,0,7.8,.78,5.4)
+    box(wind,teal,0,8.31,0,8.12,.23,5.69)
+  }
   const aqueduct=group(fixed,-21,0,-21)
   aqueduct.rotation.y=.65
   for(let i=-1;i<3;i++){
