@@ -2,6 +2,7 @@ import * as T from 'three'
 import * as C from 'cannon-es'
 import {box,tube,bake,group,gold,red,dark,milk,teal} from './model'
 import {landscape} from './scenery'
+import {postcard} from './story'
 
 export const titles=['风起栈桥','远近之间','逆光长阶','最后的航线']
 export const V=T.Vector3
@@ -24,6 +25,22 @@ export function level(index:number){
   const end=new V(offset,height,across?-15:-8)
   island(0,0,5,12,12,true)
   solid(0,0,5,12,4,12)
+  // Keep the fourth island's east approach clear for the rotated bridge.
+  const side=index===3?-1:1
+  const easel=group(fixed,side*4.25,0,2.1)
+  easel.rotation.y=-side*.35
+  for(const x of [-.72,.72])box(easel,0x965631,x,.64,0,.13,1.28,.15)
+  box(easel,0x984a29,0,1.45,0,2.37,1.68,.16,.045)
+  box(easel,milk,0,1.45,.084,2.3,1.61,.035)
+  solid(easel.position.x,2.29,2.1,2.28,2.29,.65)
+  const texture=new T.TextureLoader().load(postcard(index))
+  texture.colorSpace=T.SRGBColorSpace
+  texture.anisotropy=4
+  const image=new T.Mesh(new T.PlaneGeometry(2.12,1.414),new T.MeshBasicMaterial({map:texture}))
+  image.position.copy(easel.localToWorld(new V(0,1.47,.106)))
+  image.rotation.y=easel.rotation.y
+  image.userData.postcard=true
+  scene.add(image)
   island(end.x,height,end.z,12,12)
   solid(end.x,height,end.z,12,5,12)
   if(!across){

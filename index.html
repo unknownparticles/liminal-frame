@@ -24,9 +24,16 @@
     <button id="undo" title="撤回" hidden><i data-lucide="undo-2"></i></button>
   </div>
   <output id="message" role="status"></output>
+  <div id="caption" role="status"></div>
+  <audio id="voice" preload="auto"></audio>
   <div id="flash"></div>
-  <dialog><p>失真照相馆</p><h2></h2><div id="levels"></div>
-    <button id="resume"></button>
+  <dialog aria-labelledby="status">
+    <figure><img id="postcard" alt=""><figcaption></figcaption></figure>
+    <section>
+      <h2 id="status"></h2><div id="levels"></div>
+      <button id="resume"></button>
+      <small>旁白由 AI 合成</small>
+    </section>
   </dialog>
   <script type="module" src="/src/islands/play.ts"></script>
 </body></html>

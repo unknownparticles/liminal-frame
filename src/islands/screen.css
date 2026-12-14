@@ -26,7 +26,23 @@ h1{margin:0;color:#fff;font-size:25px;text-shadow:0 2px 4px #2c547985,0 1px 1px 
 #count{position:absolute;bottom:-38px}
 #print{position:fixed;left:4%;bottom:6%;width:134px;max-height:28%;border:7px solid #fffdf5;border-bottom-width:23px;transform:rotate(-7deg);box-shadow:0 6px 15px #23446447;pointer-events:none}
 #jump,#stick{display:none}
-dialog{color:#163c50;border:none;border-radius:8px;background:#fffdf4;box-shadow:0 14px 60px #18344835;text-align:center;padding:32px}
+dialog{color:#163c50;border:none;border-radius:8px;background:#fffdf4;box-shadow:0 14px 60px #18344835;text-align:center;padding:14px;width:min(460px,92%);max-height:94dvh}
+figure{margin:0;position:relative}
+#postcard{display:block;width:100%;aspect-ratio:3/2;object-fit:cover}
+figcaption{position:absolute;bottom:12px;left:12px;background:#fffdf4;color:#183e52;font-weight:700;padding:5px 10px;transform:rotate(-3deg)}
+dialog section{padding:12px 4px 0}
+dialog small{display:block;margin:17px 0 0;color:#536873;font-size:12px}
+#caption{pointer-events:none;position:fixed;z-index:1;top:10%;left:50%;transform:translateX(-50%);width:max-content;max-width:88%;text-align:center;font-weight:600;line-height:1.6;color:white;font-size:16px;text-shadow:0 1px 4px #102b44;background:#143952cf;border-radius:5px;padding:5px 13px}
+#caption:empty{display:none}
+dialog #caption{position:static;transform:none;width:auto;max-width:none;margin:12px auto 0;background:transparent;color:#194255;text-shadow:none;font-size:14px}
+@media(max-width:1050px){#caption{top:84px;font-size:14px}}
+@media(max-height:620px) and (min-width:620px){
+ dialog[open]{display:flex;align-items:center;gap:18px;width:min(760px,94%);padding:12px}
+ figure{flex:1}dialog section{width:250px;padding:0}
+ #caption{top:12px;max-width:48%;font-size:13px}
+ dialog h2,dialog #levels{margin:0 0 14px}
+}
+@media(max-width:619px){#caption{top:67px}}
 dialog::backdrop{background:#153b5159;backdrop-filter:blur(7px)}
 h2{font-size:28px;margin:6px 0 28px}dialog p{margin:0;color:#48687c;font-size:15px}
 #levels{justify-content:center;margin-bottom:28px}

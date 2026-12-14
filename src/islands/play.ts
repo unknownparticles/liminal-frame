@@ -4,19 +4,24 @@ import {createIcons,createElement,ArrowBigUp,RotateCcw,Pause,RotateCw,X,Undo2,Ca
 import {AudioEngine} from '../audio'
 import {traveler} from './model'
 import {level,titles,V} from './puzzles'
+import {narrator,postcard} from './story'
 
 const byId=(id:string)=>document.getElementById(id)!
 const canvas=byId('game') as HTMLCanvasElement,dialog=document.querySelector('dialog')!
 const primary=byId('primary'),finder=byId('finder'),print=byId('print') as HTMLCanvasElement
 createIcons({icons:{ArrowBigUp,RotateCcw,Pause,RotateCw,X,Undo2}})
 const audio=new AudioEngine()
+const story=narrator(audio)
 let muted=localStorage.getItem('isle-mute')==='1'
 function volume(){
   byId('sound').replaceChildren(createElement(muted?VolumeX:Volume2))
   byId('sound').title=muted?'打开声音':'静音'
-  if(audio.master)audio.master.gain.value=muted?0:.56
+  story.mute(muted)
 }
-function begin(){if(!audio.ctx){audio.init();volume()}}
+function begin(){
+  if(!audio.ctx){audio.init();volume()}
+  story.unlock()
+}
 addEventListener('pointerdown',begin)
 addEventListener('keydown',begin)
 byId('sound').onclick=()=>{muted=!muted;localStorage.setItem('isle-mute',muted?'1':'0');volume()}
@@ -59,6 +64,7 @@ function load(i:number){
     map.scene.traverse(o=>{
       if(o instanceof T.Mesh){
         o.geometry.dispose()
+        if(o.userData.postcard)o.material.map.dispose()
         if(!Array.isArray(o.material))o.material.dispose()
       }
       if(o instanceof T.DirectionalLight)o.shadow.dispose()
@@ -69,13 +75,19 @@ function load(i:number){
   map=level(i);actor=traveler(map.scene);preview=new T.Group()
   dialog.close();byId('num').textContent='0'+(i+1)
   document.querySelector('h1')!.textContent=titles[i]
+  const image=byId('postcard') as HTMLImageElement
+  image.src=postcard(i);image.alt=titles[i]
+  dialog.querySelector('figcaption')!.textContent='0'+(i+1)+'  '+titles[i]
+  story.enter(i)
   byId('message').textContent=''
   respawn();audio.setMusic('ch'+(index+1));flash()
 }
 function menu(win=false){
   won=win;keys.clear();stick.set(0,0)
   dialog.querySelector('h2')!.textContent=win?(index===3?'群岛已连成一片':'抵达彼岸'):'旅途暂停'
+  if(!win)story.pause()
   if(win){
+    story.complete(index===3)
     unlocked=Math.max(unlocked,Math.min(3,index+1))
     localStorage.setItem('isle-unlocked',String(unlocked));audio.ending()
   }
@@ -90,6 +102,7 @@ function menu(win=false){
 }
 byId('resume').onclick=()=>won?load((index+1)%4):dialog.close()
 dialog.oncancel=e=>{if(won)e.preventDefault()}
+dialog.onclose=()=>{if(!dialog.open&&!won)story.resume()}
 byId('pause').onclick=()=>menu()
 byId('reset').onclick=()=>load(index)
 function cancel(){
@@ -267,7 +280,8 @@ function move(dt:number){
       pos.y=b.max.y;ground=true;v.y=0
     }else if(v.y>0&&foot+1.97<=b.min.y&&pos.y+1.97>b.min.y){pos.y=b.min.y-1.97;v.y=0}
   }
-  if(pos.y < -6){respawn();flash()}
+  if(pos.y < -6){respawn();flash();story.cue(7)}
+  if(removeCopy&&ground&&pos.z < -1.5&&pos.z > -8.6&&pos.x > -2)story.cue(5)
   actor.root.position.copy(pos)
   actor.animate(dt,time,v,ground,mode!=='walk',!before&&ground)
   if(ground){
@@ -353,7 +367,10 @@ function simulate(dt:number){
     time+=dt
     const open=map.open
     map.tick(dt,time,camera)
-    if(open!==map.open)audio.door()
+    if(open!==map.open){
+      audio.door()
+      if(map.open)story.cue(6)
+    }
     move(dt)
   }
 }
