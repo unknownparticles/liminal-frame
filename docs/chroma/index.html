@@ -3,61 +3,129 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%23c66b58%22/><rect x=%227%22 y=%227%22 width=%2218%22 height=%2218%22 fill=%22none%22 stroke=%22%23eee9df%22 stroke-width=%223%22/></svg>" />
-  <title>LIMINAL FRAME: Islands in the Wind</title>
+  <title>LIMINAL FRAME: Islands in the Wind — First-Person Photo Puzzle</title>
+  <meta name="description" content="Snap a photo, hold it up to the sky, and develop it into real 3D terrain. A 7-island first-person perspective puzzle game — playable instantly in your browser." />
+  <meta name="theme-color" content="#5ca9e6" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="canonical" href="https://alunapp.cn/liminal-frame/chroma/" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="LIMINAL FRAME" />
+  <meta property="og:url" content="https://alunapp.cn/liminal-frame/chroma/" />
+  <meta property="og:title" content="LIMINAL FRAME: Islands in the Wind — Play in Browser" />
+  <meta property="og:description" content="Snap a photo. Hold it to the sky. Develop it into real 3D terrain. 7 floating-island perspective puzzles with instant rewind." />
+  <meta property="og:image" content="https://alunapp.cn/liminal-frame/chroma/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="LIMINAL FRAME: Islands in the Wind — first-person photo-to-terrain 3D puzzle game" />
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="LIMINAL FRAME: Islands in the Wind — Play in Browser" />
+  <meta name="twitter:description" content="Snap a photo. Hold it to the sky. Develop it into real 3D terrain. 7 floating-island perspective puzzles." />
+  <meta name="twitter:image" content="https://alunapp.cn/liminal-frame/chroma/og-image.png" />
+
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <canvas id="game"></canvas>
+  <canvas id="game" tabindex="0" aria-label="LIMINAL FRAME 3D game canvas"></canvas>
+
+  <!-- Fast Non-Blocking Boot Loader -->
+  <div id="boot-loader">
+    <div class="boot-inner">
+      <div class="boot-title">LIMINAL FRAME</div>
+      <div class="boot-bar"><div id="boot-fill" class="boot-fill" style="width: 28%"></div></div>
+      <div id="boot-status" class="boot-status">Preparing floating islands…</div>
+    </div>
+  </div>
+
   <div id="flash"></div>
+  <div id="retry-flash"></div>
   <div id="rewind-fx"></div>
 
-  <!-- Subtle center reticle -->
+  <!-- Minimalist Reticle -->
   <div id="reticle"></div>
 
-  <!-- Top-Left Minimal Icon HUD (level badge + camera + paper + collectible) -->
-  <div id="hud-tl" class="hud-group">
-    <button id="btn-levels" class="icon-pill btn" title="Levels [Tab]">
+  <!-- Top-Left: Compact Status Pills (Level + Camera + Paper + Relic + Ghost) -->
+  <div id="hud-left">
+    <div class="hud-pill level-pill" id="pill-level" title="Open Level Select (Tab)">
       <span id="hud-lvl-num">L01</span>
-    </button>
-    <div id="pill-camera" class="icon-pill off" title="Camera">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    </div>
+    <div class="hud-pill" id="pill-camera" data-has="false">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
         <circle cx="12" cy="13" r="4"/>
       </svg>
+      <span id="hud-cam-txt">NO CAM</span>
     </div>
-    <div id="pill-paper" class="icon-pill" title="Photo Paper">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <div class="hud-pill" id="pill-paper">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <rect x="4" y="3" width="16" height="18" rx="2"/>
         <rect x="7" y="6" width="10" height="9" rx="1"/>
       </svg>
       <span id="paper-count">0</span>
     </div>
-    <div id="pill-relic" class="icon-pill off" title="Collectible">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <div class="hud-pill gold hidden" id="pill-temporal" title="Gold Temporal Film (survives Rewind)">
+      <span>⏳</span>
+      <span id="temporal-count">0</span>
+    </div>
+    <div class="hud-pill relic" id="pill-relic">
+      <svg class="ico" viewBox="0 0 24 24" fill="currentColor">
         <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
       </svg>
       <span id="relic-count">0/1</span>
     </div>
-  </div>
-
-  <!-- Top-Center Objective Pill -->
-  <div id="objective-pill" class="hidden">
-    <div class="obj-dot"></div>
-    <div class="obj-text">
-      <div id="obj-en"></div>
-      <div id="obj-zh" class="zh-sub"></div>
+    <div class="hud-pill ghost-pill hidden" id="hud-ghost" title="Race your personal best ghost">
+      <span class="ghost-dot"></span>
+      <span id="ghost-delta">00:00.0</span>
+      <span class="ghost-pb" id="ghost-pb">PB --:--</span>
     </div>
   </div>
 
-  <!-- Top-Right Controls: 3-Tier Hint + Bilingual Toggle + Mute -->
-  <div id="hud-tr" class="hud-group">
-    <button id="btn-hint" class="icon-pill btn" title="3-Tier Hint [H]">H · Hint</button>
-    <button id="btn-lang" class="icon-pill btn" title="Toggle Chinese subtitles [L]">EN/中</button>
-    <button id="btn-mute" class="icon-pill btn" title="Audio [M]">
+  <!-- Top-Center: Bilingual Active Objective Pill -->
+  <div id="objective-pill" class="hidden">
+    <span class="obj-dot"></span>
+    <div class="obj-texts">
+      <span id="obj-en">Pick up the Stone Bridge postcard</span>
+      <span id="obj-zh" class="zh-sub">拾取石桥明信片</span>
+    </div>
+  </div>
+
+  <!-- Iframe / Pointer-Lock Non-Blocking Focus Notice -->
+  <div id="pl-notice" class="hidden">
+    <span>Click canvas to lock mouse · or drag to look</span>
+    <span class="zh-sub">点击画面锁定视角 · 或按住拖拽环顾</span>
+  </div>
+
+  <!-- Instant Retry Toast -->
+  <div id="retry-toast" class="hidden">
+    <span class="retry-ico">↩</span>
+    <span>Back on solid ground · Hold <b>R</b> to rewind puzzle</span>
+    <span class="zh-sub">已回到安全点 · 长按 R 可倒带机关</span>
+  </div>
+
+  <!-- Calm Vista Banner (Tension & Release) -->
+  <div id="vista-banner" class="hidden">
+    <div class="vista-kicker">QUIET VISTA <span class="zh-sub">· 观景歇脚</span></div>
+    <div id="vista-title" class="vista-title">BREEZE TERRACE</div>
+    <div id="vista-sub" class="vista-sub">Take a breath and watch the clouds drift by.</div>
+  </div>
+
+  <!-- Top-Right: Hint (H), Levels (Tab), Lang (EN/中), Audio -->
+  <div id="hud-right">
+    <button class="icon-pill btn" id="btn-hint" title="Progressive Hint (H)">
+      <span>H</span>
+    </button>
+    <button class="icon-pill btn" id="btn-levels" title="Select Level (Tab)">
+      <span>7 LVL</span>
+    </button>
+    <button class="icon-pill btn" id="btn-lang" title="Toggle English / Bilingual (L)">EN/中</button>
+    <button class="icon-pill btn" id="btn-mute" title="Mute / Unmute (M)">
       <svg id="icon-vol-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
         <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
       </svg>
       <svg id="icon-vol-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
@@ -66,6 +134,25 @@
       </svg>
     </button>
   </div>
+
+  <!-- Dismissible Tiny Controls Card (Bottom-Left) -->
+  <div id="controls-card" class="hidden">
+    <div class="cc-head">
+      <span>CONTROLS <span class="zh-sub">操作</span></span>
+      <button id="btn-cc-close" class="cc-close" title="Hide Controls (C)">C · ✕</button>
+    </div>
+    <div class="cc-grid">
+      <span><kbd>WASD</kbd> Move</span>
+      <span><kbd>Mouse</kbd> Look</span>
+      <span><kbd>RMB</kbd> Aim</span>
+      <span><kbd>LMB</kbd> Shoot / Develop</span>
+      <span><kbd>E</kbd> Interact</span>
+      <span><kbd>R</kbd> Rewind</span>
+      <span><kbd>H</kbd> Hint</span>
+      <span><kbd>Tab</kbd> Levels</span>
+    </div>
+  </div>
+  <button id="btn-cc-show" class="cc-reopen hidden" title="Show Controls (C)">? Keys</button>
 
   <!-- 3-Tier Progressive Hint Card (top-right under controls) -->
   <div id="hint-card" class="hidden">
@@ -121,25 +208,72 @@
     </div>
   </div>
 
-  <!-- Viewfinder-Style Photo Aim Frame -->
+  <!-- Viewfinder-style Held-Photo Aiming Frame -->
   <div id="photo-aim-frame" class="hidden">
     <div class="pa-card">
-      <img id="pa-img" alt="Held photo aligned over world" />
-      <span class="pa-corner tl"></span><span class="pa-corner tr"></span>
-      <span class="pa-corner bl"></span><span class="pa-corner br"></span>
-      <div id="pa-status" class="pa-status ok">LMB · DEVELOP HERE <span class="zh-sub">/ 左键生成地形</span></div>
+      <img id="pa-img" alt="Held photo" />
+      <div class="pa-status" id="pa-status">LMB · DEVELOP TERRAIN</div>
     </div>
   </div>
 
-  <!-- Level Intro Title Overlay (Live First-Person View) -->
+  <!-- Striking Live Attract Landing Overlay -->
   <div id="title-overlay">
+    <div class="title-topbar">
+      <div class="title-badge">CHROMA AWARDS S2 · 7 FLOATING ISLANDS · IN-BROWSER</div>
+      <div class="title-top-actions">
+        <button id="btn-title-lang" class="title-mini-btn" title="Toggle English / Bilingual">EN/中</button>
+      </div>
+    </div>
+
     <div class="title-card">
-      <div class="title-tag" id="intro-tag">LEVEL 01 · FIRST LIGHT</div>
-      <h1 id="intro-title">LIMINAL FRAME</h1>
-      <div class="title-sub" id="intro-sub">Islands in the Wind · Postcards, Real Photos &amp; Carving the Sky</div>
-      <div class="title-hint">
-        <span class="pulse-dot"></span>
-        <span>CLICK TO PLAY · WASD + MOUSE · E INTERACT · RMB AIM · LMB DEVELOP · R REWIND · H HINT</span>
+      <div class="title-tag" id="intro-tag">FIRST-PERSON PERSPECTIVE PUZZLE</div>
+      <h1 class="title-logo">LIMINAL FRAME</h1>
+      <div class="title-sub-logo" id="intro-title">ISLANDS IN THE WIND</div>
+      <p class="title-hook" id="intro-sub">
+        Snap a photo. Hold it to the sky. Develop it into real 3D terrain.
+        <span class="title-hook-zh zh-sub">拍下照片，举向天空，显影成真实 3D 地形。</span>
+      </p>
+
+      <div class="title-cta-row">
+        <button id="btn-play" class="cta-btn primary">
+          <span class="cta-play-ico">▶</span>
+          <span>CLICK TO PLAY</span>
+        </button>
+        <button id="btn-continue" class="cta-btn secondary hidden">
+          <span id="btn-continue-lbl">CONTINUE · L02</span>
+        </button>
+        <button id="btn-title-levels" class="cta-btn ghost">LEVELS (7)</button>
+      </div>
+
+      <div class="title-meta-row">
+        <span><kbd>WASD</kbd> Move</span>
+        <span><kbd>Mouse</kbd> Look</span>
+        <span><kbd>RMB</kbd> Aim</span>
+        <span><kbd>LMB</kbd> Develop</span>
+        <span><kbd>R</kbd> Rewind</span>
+        <span><kbd>H</kbd> Hint</span>
+      </div>
+    </div>
+
+    <div class="title-footer">
+      <span class="pulse-dot"></span>
+      <span>LIVE 3D WORLD · ZERO DOWNLOAD · INSTANT REWIND</span>
+    </div>
+  </div>
+
+  <!-- Polite Mobile / Touch Visitor Notice -->
+  <div id="mobile-notice" class="hidden">
+    <div class="mobile-card">
+      <div class="title-badge">LIMINAL FRAME · ISLANDS IN THE WIND</div>
+      <img src="./og-image.png" alt="LIMINAL FRAME gameplay preview" class="mobile-preview" />
+      <h2>Best Played on Desktop</h2>
+      <p class="mobile-desc">
+        LIMINAL FRAME is a first-person 3D photo-puzzle built for <b>Mouse + Keyboard</b> (WASD + RMB/LMB). Open this link on a laptop or desktop for the full experience!
+        <span class="zh-sub">本游戏为第一人称键鼠 3D 拍照解谜，建议在电脑浏览器打开以获得完整体验。</span>
+      </p>
+      <div class="mobile-actions">
+        <button id="btn-mobile-copy" class="cta-btn primary">COPY LINK FOR DESKTOP</button>
+        <button id="btn-mobile-anyway" class="cta-btn ghost">Continue anyway</button>
       </div>
     </div>
   </div>
@@ -161,21 +295,25 @@
   <!-- Level Complete Card -->
   <div id="end-overlay" class="hidden">
     <div class="end-card">
-      <div class="end-tag" id="end-tag">LEVEL 01 COMPLETE</div>
+      <div class="end-tag-row">
+        <div class="end-tag" id="end-tag">LEVEL 01 COMPLETE</div>
+        <div class="new-best-badge hidden" id="end-new-best">★ NEW BEST!</div>
+      </div>
       <h2 class="end-title" id="end-title">FIRST LIGHT</h2>
       <div class="end-stats">
         <div class="stat"><div class="stat-val" id="stat-time">00:00</div><div class="stat-lbl">TIME</div></div>
+        <div class="stat"><div class="stat-val best" id="stat-best">00:00</div><div class="stat-lbl">BEST TIME</div></div>
         <div class="stat"><div class="stat-val" id="stat-paper">0</div><div class="stat-lbl">PHOTOS</div></div>
         <div class="stat"><div class="stat-val" id="stat-relic">0/1</div><div class="stat-lbl">RELIC</div></div>
       </div>
       <div class="end-teaser" id="end-teaser">
         <div class="teaser-badge">NEXT LEVEL</div>
-        <div class="teaser-name" id="teaser-name">LEVEL 02 · CROPPING THE THORN</div>
-        <div class="teaser-line" id="teaser-line">Frame around obstacles &amp; master composition</div>
+        <div class="teaser-name" id="teaser-name">LEVEL 02 · THE ENDLESS ARCADE</div>
+        <div class="teaser-line" id="teaser-line">Cut a peephole through stone to photograph what lies behind</div>
       </div>
       <div class="end-actions">
         <button id="btn-next" class="end-btn primary">NEXT LEVEL</button>
-        <button id="btn-replay" class="end-btn">REPLAY</button>
+        <button id="btn-replay" class="end-btn">RACE GHOST</button>
         <button id="btn-end-levels" class="end-btn">LEVELS</button>
       </div>
     </div>

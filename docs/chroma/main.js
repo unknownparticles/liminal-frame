@@ -75,6 +75,37 @@ const elBtnDrawerClose = document.getElementById('btn-drawer-close');
 const elNarBubble = document.getElementById('narrator-bubble');
 const elNarEn = document.getElementById('nar-en');
 const elNarZh = document.getElementById('nar-zh');
+const elBootLoader = document.getElementById('boot-loader');
+const elBootFill = document.getElementById('boot-fill');
+const elBootStatus = document.getElementById('boot-status');
+const elRetryFlash = document.getElementById('retry-flash');
+const elRetryToast = document.getElementById('retry-toast');
+const elPlNotice = document.getElementById('pl-notice');
+const elHudGhost = document.getElementById('hud-ghost');
+const elGhostDelta = document.getElementById('ghost-delta');
+const elGhostPb = document.getElementById('ghost-pb');
+const elVistaBanner = document.getElementById('vista-banner');
+const elVistaTitle = document.getElementById('vista-title');
+const elVistaSub = document.getElementById('vista-sub');
+const elControlsCard = document.getElementById('controls-card');
+const elBtnCcClose = document.getElementById('btn-cc-close');
+const elBtnCcShow = document.getElementById('btn-cc-show');
+const elBtnPlay = document.getElementById('btn-play');
+const elBtnContinue = document.getElementById('btn-continue');
+const elBtnContinueLbl = document.getElementById('btn-continue-lbl');
+const elBtnTitleLevels = document.getElementById('btn-title-levels');
+const elBtnTitleLang = document.getElementById('btn-title-lang');
+const elMobileNotice = document.getElementById('mobile-notice');
+const elBtnMobileCopy = document.getElementById('btn-mobile-copy');
+const elBtnMobileAnyway = document.getElementById('btn-mobile-anyway');
+const elEndNewBest = document.getElementById('end-new-best');
+const elStatBest = document.getElementById('stat-best');
+
+function setBootProgress(pct, msg) {
+  if (elBootFill) elBootFill.style.width = pct + '%';
+  if (elBootStatus && msg) elBootStatus.textContent = msg;
+}
+setBootProgress(48, 'Building sunlit islands…');
 
 // ============================================================================
 // PROGRESS STORAGE (localStorage)
@@ -83,9 +114,12 @@ const STORAGE_KEY = 'liminal_frame_v5_progress';
 function loadProgress() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return { completed: {}, ghosts: {}, controlsDismissed: false, lastLevelIdx: 0, ...parsed };
+    }
   } catch (_) {}
-  return { completed: {} };
+  return { completed: {}, ghosts: {}, controlsDismissed: false, lastLevelIdx: 0 };
 }
 function saveProgress(prog) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(prog)); } catch (_) {}
@@ -190,6 +224,165 @@ let currentDef = LEVELS[0];
 let level = null;
 let targetGuides = [];
 
+// ---- v7: Quiet Vista Spots (Tension & Release) ----
+const VISTA_SPOTS = {
+  1: { x: -4.6, y: 0, z: -18.5, rotY: Math.PI / 2, title: 'BREEZE TERRACE', titleZh: '微风露台', sub: 'Take a breath and watch the distant windmill turn.', subZh: '歇口气，看看远处转动的风车。' },
+  2: { x: -5.6, y: 0, z: -21.0, rotY: Math.PI / 2, title: 'SUNKEN ROTUNDA', titleZh: '下沉回廊', sub: 'Quiet sunlight pooling over the endless arches.', subZh: '柔和日光静静洒在无尽拱廊之上。' },
+  3: { x: -5.6, y: 0, z: -19.5, rotY: Math.PI / 2, title: 'CLOCKWORK OVERLOOK', titleZh: '钟亭远眺', sub: 'Step back from the gears and enjoy the cloud sea.', subZh: '暂别机关齿轮，望一眼漂浮云海。' },
+  4: { x: 6.0, y: 3.4, z: -22.5, rotY: -Math.PI / 2, title: 'STILL WATERS LEDGE', titleZh: '静水露台', sub: 'Warm tile, open sky, and no rush at all.', subZh: '暖色瓷砖与晴朗天空，不必匆忙。' },
+  5: { x: 5.2, y: 5.2, z: -33.5, rotY: -Math.PI / 2, title: 'BELFRY BALCONY', titleZh: '钟楼观云', sub: 'High above the clouds — catch your breath before the spire.', subZh: '身处云海之上，登顶前先深呼吸一下。' },
+  6: { x: -5.2, y: 0, z: -25.5, rotY: Math.PI / 2, title: 'THRESHOLD EDGE', titleZh: '云海门廊', sub: 'Listen to the wind chime at the edge of the sky.', subZh: '听一听天际边轻响的风铃。' },
+  7: { x: 4.8, y: 3.4, z: -52.0, rotY: -Math.PI / 2, title: 'HORIZON SANCTUARY', titleZh: '地平线观台', sub: 'Every island behind you, one last doorway ahead.', subZh: '回望走过的群岛，前方即是最后一扇门。' },
+};
+
+let vistaGroup = null;
+let activeVista = null;
+let inCalmVista = false;
+
+function clearVistaSpot() {
+  if (vistaGroup) { scene.remove(vistaGroup); vistaGroup = null; }
+  activeVista = null;
+  if (inCalmVista) {
+    inCalmVista = false;
+    sound.setCalmMode(false);
+    if (elVistaBanner) elVistaBanner.classList.add('hidden');
+  }
+}
+
+function buildVistaSpot(levelId) {
+  clearVistaSpot();
+  const sp = VISTA_SPOTS[levelId];
+  if (!sp) return;
+  activeVista = sp;
+  const g = new THREE.Group();
+  g.position.set(sp.x, sp.y, sp.z);
+  g.rotation.y = sp.rotY;
+
+  const woodMat = matteMat(0xd9b38c, 0.85);
+  const legMat = matteMat(0x526173, 0.78);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.1, 0.46), woodMat);
+  seat.position.set(0, 0.46, 0);
+  seat.castShadow = true;
+  seat.receiveShadow = true;
+  g.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.34, 0.08), woodMat);
+  back.position.set(0, 0.72, -0.2);
+  back.rotation.x = -0.15;
+  back.castShadow = true;
+  g.add(back);
+  for (const lx of [-0.62, 0.62]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.44, 0.4), legMat);
+    leg.position.set(lx, 0.22, 0);
+    g.add(leg);
+  }
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 2.05, 8), legMat);
+  post.position.set(0.95, 1.02, -0.1);
+  g.add(post);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.04, 0.04), legMat);
+  arm.position.set(0.75, 2.02, -0.1);
+  g.add(arm);
+  const chime = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.11, 0),
+    new THREE.MeshStandardMaterial({ color: 0xffe08a, emissive: 0xffc857, emissiveIntensity: 0.45, roughness: 0.35 })
+  );
+  chime.position.set(0.56, 1.78, -0.1);
+  g.userData.chime = chime;
+  g.add(chime);
+
+  scene.add(g);
+  vistaGroup = g;
+}
+
+// ---- v7: Race Your Best Ghost ----
+let ghostMesh = null;
+let bestGhostTrack = null;
+let bestTimeExact = null;
+
+function clearGhostMesh() {
+  if (ghostMesh) { scene.remove(ghostMesh); ghostMesh = null; }
+}
+
+function buildGhostRunnerMesh() {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x6ee6ff,
+    emissive: 0x35b8e8,
+    emissiveIntensity: 0.55,
+    transparent: true,
+    opacity: 0.38,
+    depthWrite: false,
+    roughness: 0.3,
+  });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.72, 6, 12), bodyMat);
+  body.position.y = 0.88;
+  g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), bodyMat);
+  head.position.y = 1.62;
+  g.add(head);
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.32, 0.42, 20),
+    new THREE.MeshBasicMaterial({ color: 0x9cf2ff, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.06;
+  g.add(ring);
+  g.visible = false;
+  scene.add(g);
+  return g;
+}
+
+function initGhostForLevel(levelId) {
+  clearGhostMesh();
+  const rec = progress.completed[levelId];
+  const track = progress.ghosts?.[levelId];
+  bestTimeExact = rec?.bestTimeExact ?? rec?.bestTimeSec ?? null;
+  bestGhostTrack = Array.isArray(track) && track.length >= 2 ? track : null;
+  if (bestGhostTrack) {
+    ghostMesh = buildGhostRunnerMesh();
+  }
+  if (elHudGhost) {
+    if (bestTimeExact != null) {
+      elHudGhost.classList.remove('hidden');
+      elGhostPb.textContent = 'PB ' + formatTimeShort(bestTimeExact);
+      elGhostDelta.textContent = '00:00.0';
+      elHudGhost.classList.remove('ahead', 'behind');
+    } else {
+      elHudGhost.classList.add('hidden');
+    }
+  }
+}
+
+function formatTimeShort(sec) {
+  const s = Math.max(0, sec);
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(Math.floor(s % 60)).padStart(2, '0');
+  const tenths = Math.floor((s * 10) % 10);
+  return `${mm}:${ss}.${tenths}`;
+}
+
+// ---- v7: Live In-Engine Attract Scene (Photo-Developing-Into-Terrain Loop) ----
+let attractPhase = 0;
+const attractGroup = new THREE.Group();
+const attractPolaroid = new THREE.Mesh(
+  new THREE.BoxGeometry(0.62, 0.50, 0.014),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.0, depthTest: false })
+);
+const attractInner = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.54, 0.36),
+  new THREE.MeshBasicMaterial({ color: 0x7bc4f2, transparent: true, opacity: 0.0, depthTest: false })
+);
+attractInner.position.set(0, 0.03, 0.01);
+attractPolaroid.add(attractInner);
+const attractBridgeWire = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(2.6, 0.45, 5.2)),
+  new THREE.LineBasicMaterial({ color: 0x7cf2ff, transparent: true, opacity: 0.0, depthWrite: false })
+);
+attractGroup.add(attractBridgeWire);
+scene.add(attractGroup);
+vmScene.add(attractPolaroid);
+attractPolaroid.visible = false;
+attractBridgeWire.visible = false;
+
 const state = {
   scene,
   started: false,
@@ -243,6 +436,13 @@ const state = {
   anchorOutline: null,
   anchorOk: true,
   bobPhase: 0,
+  safePosHistory: [],
+  runSamples: [],
+  ghostSampleAccum: 0,
+  retryToastTimer: 0,
+  isDraggingLook: false,
+  lastDragX: 0,
+  lastDragY: 0,
 };
 
 function rebuildMeshLists() {
@@ -447,10 +647,17 @@ function loadLevel(idx, autoStart = false) {
   state.rewinding = false;
   state.autoRewindTimer = 0;
   state.showRewindHint = false;
+  state.safePosHistory = [level.spawnPos.clone()];
+  state.runSamples = [{ t: 0, x: +level.spawnPos.x.toFixed(2), y: +level.spawnPos.y.toFixed(2), z: +level.spawnPos.z.toFixed(2), yaw: +(level.spawnYaw || 0).toFixed(2) }];
+  state.ghostSampleAccum = 0;
+  state.retryToastTimer = 0;
+  if (elRetryToast) elRetryToast.classList.add('hidden');
 
   rebuildMeshLists();
   initWorldPostcards();
   buildTargetGuides(level.targetGuideSpecs || []);
+  buildVistaSpot(currentDef.id);
+  initGhostForLevel(currentDef.id);
   rewind.capture(state, true);
 
   sound.setLevelTheme(currentLevelIdx);
@@ -465,13 +672,17 @@ function loadLevel(idx, autoStart = false) {
 
   // Update Intro Overlay & HUD
   elHudLvlNum.textContent = `L${currentDef.num}`;
-  elIntroTag.textContent = `LEVEL ${currentDef.num} · ${currentDef.titleEn} (${currentDef.titleZh})`;
-  elIntroTitle.textContent = currentDef.titleEn;
-  elIntroSub.textContent = `${currentDef.subtitleEn} · Est. ${currentDef.estMinutes}`;
   elTitleOverlay.classList.toggle('hidden', !!autoStart);
+  syncContinueButton();
+  syncControlsCardVisibility();
+
+  progress.lastLevelIdx = currentLevelIdx;
+  saveProgress(progress);
 
   if (autoStart) {
     state.startTimeMs = performance.now();
+    attractPolaroid.visible = false;
+    attractBridgeWire.visible = false;
     narrator.say('start', { force: true, duration: 5.5 });
   }
   updateHUD();
@@ -731,7 +942,9 @@ function doShoot() {
     return true;
   });
 
-  const { planes } = buildFrustumPlanes(capCam.matrixWorld, PHOTO_FOV, PHOTO_ASPECT, PHOTO_NEAR, farDist);
+  const hasActiveMirage = eligibleMeshes.some(m => m.userData?.photoTag?.includes('mirage'));
+  const capFov = hasActiveMirage ? 76 : PHOTO_FOV;
+  const { planes } = buildFrustumPlanes(capCam.matrixWorld, capFov, PHOTO_ASPECT, PHOTO_NEAR, farDist);
   const inv = capCam.matrixWorld.clone().invert();
   const chunks = captureInsideFrustum(eligibleMeshes, planes, inv);
 
@@ -1157,23 +1370,39 @@ function showEndScreen() {
   vfx.burstSparkle(level.animated.crown.pos, PALETTE.accentGold, 50);
   if (document.pointerLockElement) document.exitPointerLock();
 
-  const sec = Math.max(1, Math.round(state.elapsedSec));
+  const exactSec = Math.max(0.5, +state.elapsedSec.toFixed(1));
+  const sec = Math.max(1, Math.round(exactSec));
   const prev = progress.completed[currentDef.id];
+  const prevBest = prev?.bestTimeExact ?? prev?.bestTimeSec ?? null;
+  const isNewBest = prevBest === null || exactSec < prevBest;
+  const newBestExact = isNewBest ? exactSec : prevBest;
+
   progress.completed[currentDef.id] = {
     bestTimeSec: prev ? Math.min(prev.bestTimeSec, sec) : sec,
+    bestTimeExact: newBestExact,
     bestPaper: prev ? Math.min(prev.bestPaper, state.paperUsed) : state.paperUsed,
     relic: !!(prev?.relic || state.collectibleTaken),
   };
+  if (isNewBest && state.runSamples.length >= 2) {
+    const raw = state.runSamples;
+    const step = Math.max(1, Math.ceil(raw.length / 240));
+    const thinned = raw.filter((_, i) => i % step === 0 || i === raw.length - 1);
+    if (!progress.ghosts) progress.ghosts = {};
+    progress.ghosts[currentDef.id] = thinned;
+  }
   saveProgress(progress);
   renderLevelDrawer();
+  syncContinueButton();
 
-  const mm = String(Math.floor(sec / 60)).padStart(2, '0');
-  const ss = String(sec % 60).padStart(2, '0');
   elEndTag.textContent = `LEVEL ${currentDef.num} COMPLETE`;
   elEndTitle.textContent = currentDef.titleEn;
-  document.getElementById('stat-time').textContent = `${mm}:${ss}`;
+  document.getElementById('stat-time').textContent = formatTimeShort(exactSec);
+  if (elStatBest) elStatBest.textContent = formatTimeShort(newBestExact);
+  if (elEndNewBest) elEndNewBest.classList.toggle('hidden', !(isNewBest && prevBest !== null));
   document.getElementById('stat-paper').textContent = String(state.paperUsed);
   document.getElementById('stat-relic').textContent = state.collectibleTaken ? '1 / 1' : '0 / 1';
+  if (elPlNotice) elPlNotice.classList.add('hidden');
+  if (elControlsCard) elControlsCard.classList.add('hidden');
 
   const nextDef = LEVELS[currentLevelIdx + 1];
   if (nextDef) {
@@ -1198,19 +1427,143 @@ function showEndScreen() {
 // ============================================================================
 const keys = {};
 
-elTitleOverlay.addEventListener('click', () => {
-  state.started = true;
-  state.startTimeMs = performance.now();
-  elTitleOverlay.classList.add('hidden');
+function safeRequestPointerLock() {
+  try {
+    window.focus();
+    canvas.focus({ preventScroll: true });
+    const res = canvas.requestPointerLock?.();
+    if (res && typeof res.catch === 'function') res.catch(() => {});
+  } catch (_) {}
+}
+
+function syncContinueButton() {
+  if (!elBtnContinue) return;
+  const completedIds = Object.keys(progress.completed || {}).map(Number);
+  if (completedIds.length === 0) {
+    elBtnContinue.classList.add('hidden');
+    return;
+  }
+  const nextIdx = Math.min(LEVELS.length - 1, Math.max(0, ...completedIds));
+  const targetDef = LEVELS[nextIdx] || LEVELS[0];
+  elBtnContinueLbl.textContent = `CONTINUE · L${targetDef.num}`;
+  elBtnContinue.dataset.targetIdx = String(nextIdx);
+  elBtnContinue.classList.remove('hidden');
+}
+
+function syncControlsCardVisibility() {
+  if (!elControlsCard || !elBtnCcShow) return;
+  if (!state.started || state.completed) {
+    elControlsCard.classList.add('hidden');
+    elBtnCcShow.classList.add('hidden');
+    return;
+  }
+  const dismissed = !!progress.controlsDismissed;
+  elControlsCard.classList.toggle('hidden', dismissed);
+  elBtnCcShow.classList.toggle('hidden', !dismissed);
+}
+
+function beginPlay(targetIdx = null) {
   sound.init();
-  canvas.requestPointerLock?.();
-  narrator.say('start', { force: true, duration: 5.5 });
-  updateHUD();
+  if (targetIdx !== null && targetIdx !== currentLevelIdx) {
+    loadLevel(targetIdx, true);
+  } else {
+    state.started = true;
+    state.startTimeMs = performance.now();
+    elTitleOverlay.classList.add('hidden');
+    attractPolaroid.visible = false;
+    attractBridgeWire.visible = false;
+    narrator.say('start', { force: true, duration: 5.5 });
+    updateHUD();
+  }
+  syncControlsCardVisibility();
+  safeRequestPointerLock();
+}
+
+elBtnPlay?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  beginPlay(0);
+});
+
+elBtnContinue?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const idx = parseInt(elBtnContinue.dataset.targetIdx || '0', 10) || 0;
+  beginPlay(idx);
+});
+
+elBtnTitleLevels?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  renderLevelDrawer();
+  elLevelDrawer.classList.remove('hidden');
+});
+
+elBtnTitleLang?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  elBtnLang.click();
+  elBtnTitleLang.textContent = elBtnLang.textContent;
+});
+
+elBtnCcClose?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  progress.controlsDismissed = true;
+  saveProgress(progress);
+  syncControlsCardVisibility();
+});
+
+elBtnCcShow?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  progress.controlsDismissed = false;
+  saveProgress(progress);
+  syncControlsCardVisibility();
+});
+
+document.getElementById('pill-level')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  elBtnLevels.click();
+});
+
+const isCoarseMobile = window.matchMedia?.('(pointer: coarse)').matches && window.innerWidth < 860;
+if (isCoarseMobile && elMobileNotice) {
+  elMobileNotice.classList.remove('hidden');
+}
+elBtnMobileCopy?.addEventListener('click', async () => {
+  const url = 'https://alunapp.cn/liminal-frame/chroma/';
+  try {
+    await navigator.clipboard.writeText(url);
+    elBtnMobileCopy.textContent = 'LINK COPIED!';
+  } catch {
+    elBtnMobileCopy.textContent = url;
+  }
+});
+elBtnMobileAnyway?.addEventListener('click', () => {
+  elMobileNotice?.classList.add('hidden');
 });
 
 canvas.addEventListener('click', () => {
   if (!state.started || state.completed || !elLevelDrawer.classList.contains('hidden')) return;
-  if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.();
+  if (document.pointerLockElement !== canvas) safeRequestPointerLock();
+});
+
+document.addEventListener('pointerlockchange', () => {
+  const locked = document.pointerLockElement === canvas;
+  if (elPlNotice) {
+    const showNotice = state.started && !state.completed && !locked && elLevelDrawer.classList.contains('hidden');
+    elPlNotice.classList.toggle('hidden', !showNotice);
+  }
+});
+
+window.addEventListener('blur', () => {
+  for (const k of Object.keys(keys)) keys[k] = false;
+  state.rewinding = false;
+  state.isDraggingLook = false;
+  elRewindFx.classList.remove('active');
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    for (const k of Object.keys(keys)) keys[k] = false;
+    state.rewinding = false;
+    state.isDraggingLook = false;
+  }
 });
 
 elBtnMute.addEventListener('click', (e) => {
@@ -1250,9 +1603,29 @@ elBtnReplay.addEventListener('click', () => loadLevel(currentLevelIdx, true));
 
 window.addEventListener('keydown', (e) => {
   const code = e.code;
+  if (code === 'Tab') {
+    e.preventDefault();
+    if (!elLevelDrawer.classList.contains('hidden')) {
+      elLevelDrawer.classList.add('hidden');
+    } else {
+      if (document.pointerLockElement) document.exitPointerLock();
+      renderLevelDrawer();
+      elLevelDrawer.classList.remove('hidden');
+    }
+    return;
+  }
+  if (state.started && (code === 'Space' || code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight')) {
+    e.preventDefault();
+  }
   if (code === 'Escape') {
     elHintCard.classList.add('hidden');
     elLevelDrawer.classList.add('hidden');
+    return;
+  }
+  if (code === 'KeyC' && state.started && !state.completed) {
+    progress.controlsDismissed = !progress.controlsDismissed;
+    saveProgress(progress);
+    syncControlsCardVisibility();
     return;
   }
   if (keys[code]) return;
@@ -1287,9 +1660,18 @@ window.addEventListener('keyup', (e) => {
 });
 
 window.addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement !== canvas || !state.started || state.completed) return;
-  state.yaw -= e.movementX * 0.0022;
-  state.pitch = THREE.MathUtils.clamp(state.pitch - e.movementY * 0.0022, -1.35, 1.35);
+  if (!state.started || state.completed) return;
+  if (document.pointerLockElement === canvas) {
+    state.yaw -= e.movementX * 0.0022;
+    state.pitch = THREE.MathUtils.clamp(state.pitch - e.movementY * 0.0022, -1.35, 1.35);
+  } else if (state.isDraggingLook) {
+    const dx = e.clientX - state.lastDragX;
+    const dy = e.clientY - state.lastDragY;
+    state.lastDragX = e.clientX;
+    state.lastDragY = e.clientY;
+    state.yaw -= dx * 0.0045;
+    state.pitch = THREE.MathUtils.clamp(state.pitch - dy * 0.0045, -1.35, 1.35);
+  }
 });
 
 window.addEventListener('mousedown', (e) => {
@@ -1313,10 +1695,16 @@ window.addEventListener('mousedown', (e) => {
   } else if (e.button === 0) {
     if (state.aiming) doShoot();
     else if (state.heldPhoto) doPlace();
+    else if (document.pointerLockElement !== canvas && e.target === canvas) {
+      state.isDraggingLook = true;
+      state.lastDragX = e.clientX;
+      state.lastDragY = e.clientY;
+    }
   }
 });
 
 window.addEventListener('mouseup', (e) => {
+  if (e.button === 0) state.isDraggingLook = false;
   if (e.button === 2) {
     if (state.aiming) { state.aiming = false; updateHUD(); }
     if (state.photoAiming) {
@@ -1494,14 +1882,102 @@ function tick(now) {
       state.playerPos.y = groundY;
       state.playerVel.y = 0;
       state.onGround = true;
+      const lastSafe = state.safePosHistory[state.safePosHistory.length - 1];
+      if (!lastSafe || lastSafe.distanceToSquared(state.playerPos) > 0.35) {
+        state.safePosHistory.push(state.playerPos.clone());
+        if (state.safePosHistory.length > 6) state.safePosHistory.shift();
+      }
     } else {
       state.onGround = false;
     }
 
-    if (state.playerPos.y < -6.5) {
-      state.autoRewindTimer = 0.35;
-      sound.playRewindTick();
+    // Instant Retry (<0.25s snap back to last safe ground, no death animation; R still rewinds full puzzle)
+    if (state.playerPos.y < -4.2) {
+      const safeTarget = state.safePosHistory.length >= 2
+        ? state.safePosHistory[state.safePosHistory.length - 2]
+        : (state.safePosHistory[0] || level.spawnPos);
+      state.playerPos.copy(safeTarget);
+      state.playerPos.y += 0.12;
+      state.playerVel.set(0, 0, 0);
+      state.onGround = true;
+      state.camDip = 0.18;
+      elRetryFlash?.classList.add('active');
+      setTimeout(() => elRetryFlash?.classList.remove('active'), 180);
+      state.retryToastTimer = 2.0;
+      elRetryToast?.classList.remove('hidden');
+      sound.playInstantRetry();
       narrator.say('fall', { force: true });
+    }
+
+    if (state.retryToastTimer > 0) {
+      state.retryToastTimer -= dt;
+      if (state.retryToastTimer <= 0) elRetryToast?.classList.add('hidden');
+    }
+
+    // Record Ghost samples every 0.2s
+    state.ghostSampleAccum += dt;
+    if (state.ghostSampleAccum >= 0.2) {
+      state.ghostSampleAccum = 0;
+      state.runSamples.push({
+        t: +state.elapsedSec.toFixed(2),
+        x: +state.playerPos.x.toFixed(2),
+        y: +state.playerPos.y.toFixed(2),
+        z: +state.playerPos.z.toFixed(2),
+        yaw: +state.yaw.toFixed(2),
+      });
+    }
+
+    // Update Ghost Runner mesh & live HUD delta on replays
+    if (bestTimeExact != null && elHudGhost) {
+      const diff = state.elapsedSec - bestTimeExact;
+      const sign = diff <= 0 ? '-' : '+';
+      elGhostDelta.textContent = `${sign}${formatTimeShort(Math.abs(diff))}`;
+      elHudGhost.classList.toggle('ahead', diff <= 0);
+      elHudGhost.classList.toggle('behind', diff > 0);
+    }
+    if (ghostMesh && bestGhostTrack) {
+      const gt = state.elapsedSec;
+      const lastPt = bestGhostTrack[bestGhostTrack.length - 1];
+      if (gt <= lastPt.t + 0.5) {
+        let idx = 0;
+        while (idx < bestGhostTrack.length - 2 && bestGhostTrack[idx + 1].t < gt) idx++;
+        const a = bestGhostTrack[idx];
+        const b = bestGhostTrack[Math.min(bestGhostTrack.length - 1, idx + 1)];
+        const span = Math.max(0.001, b.t - a.t);
+        const u = Math.max(0, Math.min(1, (gt - a.t) / span));
+        ghostMesh.position.set(
+          THREE.MathUtils.lerp(a.x, b.x, u),
+          THREE.MathUtils.lerp(a.y, b.y, u),
+          THREE.MathUtils.lerp(a.z, b.z, u)
+        );
+        ghostMesh.rotation.y = a.yaw;
+        ghostMesh.visible = true;
+      } else {
+        ghostMesh.visible = false;
+      }
+    }
+
+    // Tension & Release: Calm Vista detection
+    if (activeVista) {
+      const vDist = Math.hypot(state.playerPos.x - activeVista.x, state.playerPos.z - activeVista.z);
+      const nearVista = vDist < 2.6 && Math.abs(state.playerPos.y - activeVista.y) < 1.2;
+      if (nearVista !== inCalmVista) {
+        inCalmVista = nearVista;
+        sound.setCalmMode(nearVista);
+        if (elVistaBanner) {
+          if (nearVista) {
+            elVistaTitle.textContent = activeVista.title;
+            elVistaSub.innerHTML = `${activeVista.sub} <span class="zh-sub">${activeVista.subZh}</span>`;
+            elVistaBanner.classList.remove('hidden');
+          } else {
+            elVistaBanner.classList.add('hidden');
+          }
+        }
+      }
+      if (vistaGroup?.userData.chime) {
+        vistaGroup.userData.chime.rotation.y = tSec * 1.3;
+        vistaGroup.userData.chime.position.x = 0.56 + Math.sin(tSec * 2.1) * 0.03;
+      }
     }
 
     rewind.tickAutoRecord(dt, state);
@@ -1577,20 +2053,63 @@ function tick(now) {
   state.devAnim = Math.max(0, state.devAnim - dt * 2.5);
   state.developPulse = Math.max(0, state.developPulse - dt * 3.5);
 
-  const targetFov = state.aiming ? 54 : (state.photoAiming ? 60 : (68 + state.camKick * 3.5));
-  camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 14));
+  const targetFov = !state.started ? 64 : (state.aiming ? 54 : (state.photoAiming ? 60 : ((inCalmVista ? 70.5 : 68) + state.camKick * 3.5)));
+  camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * (inCalmVista ? 3.5 : 14)));
   camera.updateProjectionMatrix();
 
   const bobY = state.onGround ? Math.sin(state.bobPhase) * 0.035 : 0;
   const shakeX = state.camShake > 0 ? (Math.random() - 0.5) * state.camShake * 0.18 : 0;
   const shakeY = state.camShake > 0 ? (Math.random() - 0.5) * state.camShake * 0.18 : 0;
-  camera.position.set(
-    state.playerPos.x + shakeX,
-    state.playerPos.y + state.eyeHeight + bobY - state.camDip + shakeY,
-    state.playerPos.z
-  );
-  camera.rotation.order = 'YXZ';
-  camera.rotation.set(state.pitch + state.camKick * 0.04, state.yaw, 0);
+
+  if (!state.started) {
+    attractPhase += dt;
+    // Elevated sunlit panorama overlooking Island A, Gap 1, Island B pavilion, staircases & windmills
+    const driftX = 1.6 + Math.sin(attractPhase * 0.22) * 2.8;
+    const driftY = 5.4 + Math.sin(attractPhase * 0.32) * 0.45;
+    const driftZ = 2.6 - Math.cos(attractPhase * 0.18) * 1.8;
+    camera.position.set(driftX, driftY, driftZ);
+    camera.lookAt(0.4, 1.6, -18.5);
+    if (!attractInner.userData.textured) {
+      const pc = state.pickups.find(p => p.type === 'postcard' && p.photoData?.texture);
+      if (pc) {
+        attractInner.material.map = pc.photoData.texture;
+        attractInner.material.color.setHex(0xffffff);
+        attractInner.material.needsUpdate = true;
+        attractInner.userData.textured = true;
+      }
+    }
+
+    const cyc = (attractPhase % 6.0) / 6.0;
+    const showPhoto = cyc > 0.18 && cyc < 0.56;
+    const showWire = cyc > 0.48 && cyc < 0.88;
+    attractPolaroid.visible = showPhoto;
+    if (showPhoto) {
+      const u = (cyc - 0.18) / 0.38;
+      const lift = Math.sin(Math.min(1, u * 1.4) * Math.PI * 0.5);
+      attractPolaroid.position.set(0.36 - lift * 0.14, -0.34 + lift * 0.24, -1.05);
+      attractPolaroid.rotation.set(0.05, -0.18 * (1 - lift), -0.06 * (1 - lift));
+      const op = u < 0.2 ? u / 0.2 : (u > 0.8 ? (1 - u) / 0.2 : 1);
+      attractPolaroid.material.opacity = op * 0.82;
+      attractInner.material.opacity = op * 0.72;
+    }
+    attractBridgeWire.visible = showWire;
+    if (showWire) {
+      const u = (cyc - 0.48) / 0.40;
+      const op = u < 0.18 ? u / 0.18 : (u > 0.75 ? (1 - u) / 0.25 : 1);
+      attractBridgeWire.position.set(0, 0.25 + (1 - Math.min(1, u * 2)) * 0.35, -9.0);
+      attractBridgeWire.material.opacity = op * 0.65;
+    }
+  } else {
+    attractPolaroid.visible = false;
+    attractBridgeWire.visible = false;
+    camera.position.set(
+      state.playerPos.x + shakeX,
+      state.playerPos.y + state.eyeHeight + bobY - state.camDip + shakeY,
+      state.playerPos.z
+    );
+    camera.rotation.order = 'YXZ';
+    camera.rotation.set(state.pitch + state.camKick * 0.04, state.yaw, 0);
+  }
 
   // Viewmodel pose
   viewmodel.camRig.position.x = THREE.MathUtils.lerp(viewmodel.camRig.position.x, state.aiming ? 0.0 : 0.42, Math.min(1, dt * 14));
@@ -1643,6 +2162,10 @@ function tick(now) {
   const t1 = window.__realPerfNow ? window.__realPerfNow() : performance.now();
   frameTimeSum += (t1 - t0);
   frameCount++;
+  if (frameCount === 1 && elBootLoader && !elBootLoader.classList.contains('done')) {
+    setBootProgress(100, 'Ready');
+    elBootLoader.classList.add('done');
+  }
 }
 
 // Initial level load (supports ?level=1..7)

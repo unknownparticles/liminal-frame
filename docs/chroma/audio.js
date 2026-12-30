@@ -285,6 +285,31 @@ class SoundEngine {
     this.shutterBody.triggerAttackRelease('F#1', '16n', now + 0.08);
   }
 
+  setCalmMode(active) {
+    if (this._calmMode === active) return;
+    this._calmMode = active;
+    if (!this.initialized || this.muted || !this.pad) return;
+    try {
+      const targetDb = active ? -25 : -19;
+      this.pad.volume.rampTo(targetDb, 0.9);
+      if (active && this.bell) {
+        const now = window.Tone.now();
+        this.bell.triggerAttackRelease('E5', '2n', now + 0.05, 0.16);
+        this.bell.triggerAttackRelease('B5', '2n', now + 0.42, 0.12);
+      }
+    } catch {}
+  }
+
+  playInstantRetry() {
+    this.logEvent('retry');
+    if (!this.initialized || this.muted) return;
+    const now = window.Tone.now();
+    try {
+      this.bell.triggerAttackRelease('D5', '16n', now, 0.25);
+      this.bell.triggerAttackRelease('A5', '8n', now + 0.06, 0.22);
+    } catch {}
+  }
+
   playLevelComplete() {
     this.logEvent('complete');
     if (!this.initialized || this.muted) return;
