@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%23c66b58%22/><rect x=%227%22 y=%227%22 width=%2218%22 height=%2218%22 fill=%22none%22 stroke=%22%23eee9df%22 stroke-width=%223%22/></svg>" />
+  <title>LIMINAL FRAME: Islands in the Wind</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="flash"></div>
+  <div id="rewind-fx"></div>
+
+  <!-- Subtle center reticle -->
+  <div id="reticle"></div>
+
+  <!-- Top-Left Minimal Icon HUD (level badge + camera + paper + collectible) -->
+  <div id="hud-tl" class="hud-group">
+    <button id="btn-levels" class="icon-pill btn" title="Levels [Tab]">
+      <span id="hud-lvl-num">L01</span>
+    </button>
+    <div id="pill-camera" class="icon-pill off" title="Camera">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+        <circle cx="12" cy="13" r="4"/>
+      </svg>
+    </div>
+    <div id="pill-paper" class="icon-pill" title="Photo Paper">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="3" width="16" height="18" rx="2"/>
+        <rect x="7" y="6" width="10" height="9" rx="1"/>
+      </svg>
+      <span id="paper-count">0</span>
+    </div>
+    <div id="pill-relic" class="icon-pill off" title="Collectible">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+      </svg>
+      <span id="relic-count">0/1</span>
+    </div>
+  </div>
+
+  <!-- Top-Center Objective Pill -->
+  <div id="objective-pill" class="hidden">
+    <div class="obj-dot"></div>
+    <div class="obj-text">
+      <div id="obj-en"></div>
+      <div id="obj-zh" class="zh-sub"></div>
+    </div>
+  </div>
+
+  <!-- Top-Right Controls: 3-Tier Hint + Bilingual Toggle + Mute -->
+  <div id="hud-tr" class="hud-group">
+    <button id="btn-hint" class="icon-pill btn" title="3-Tier Hint [H]">H · Hint</button>
+    <button id="btn-lang" class="icon-pill btn" title="Toggle Chinese subtitles [L]">EN/中</button>
+    <button id="btn-mute" class="icon-pill btn" title="Audio [M]">
+      <svg id="icon-vol-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+      </svg>
+      <svg id="icon-vol-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+        <line x1="23" y1="9" x2="17" y2="15"/>
+        <line x1="17" y1="9" x2="23" y2="15"/>
+      </svg>
+    </button>
+  </div>
+
+  <!-- 3-Tier Progressive Hint Card (top-right under controls) -->
+  <div id="hint-card" class="hidden">
+    <div class="hint-head">
+      <span id="hint-tier-lbl">HINT TIER 1 / 3</span>
+      <span class="hint-next">[H] next · [Esc] close</span>
+    </div>
+    <div id="hint-en" class="hint-en"></div>
+    <div id="hint-zh" class="hint-zh zh-sub"></div>
+  </div>
+
+  <!-- Snarky Narrator Speech Bubble (SHUTTER) -->
+  <div id="narrator-bubble" class="hidden" data-mood="snark">
+    <div class="nar-avatar" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="11" r="7"/>
+        <circle cx="14.5" cy="10" r="2.2"/>
+        <path d="M8.5 10h1"/>
+        <path d="M10.5 14l1.5 2 1.5-2"/>
+      </svg>
+    </div>
+    <div class="nar-body">
+      <div class="nar-name">SHUTTER <span class="zh-sub">· 毒舌渡鸦</span></div>
+      <div id="nar-en" class="nar-en"></div>
+      <div id="nar-zh" class="nar-zh zh-sub"></div>
+    </div>
+  </div>
+
+  <!-- Contextual Action Prompt -->
+  <div id="prompt-badge" class="hidden">
+    <span class="key-cap" id="prompt-key">E</span>
+    <div class="prompt-texts">
+      <span id="prompt-en">Pick up</span>
+      <span id="prompt-zh" class="zh-sub">拾取</span>
+    </div>
+  </div>
+
+  <!-- Rewind Prompt Pill -->
+  <div id="rewind-badge" class="hidden">
+    <span class="key-cap">R</span>
+    <div class="prompt-texts">
+      <span>Hold R · Rewind Time</span>
+      <span class="zh-sub">按住 R · 倒带回溯</span>
+    </div>
+  </div>
+
+  <!-- Camera Viewfinder Overlay -->
+  <div id="viewfinder" class="hidden">
+    <div class="vf-frame">
+      <span class="vf-corner tl"></span><span class="vf-corner tr"></span>
+      <span class="vf-corner bl"></span><span class="vf-corner br"></span>
+      <div class="vf-badge">LMB · CAPTURE <span class="zh-sub">/ 左键拍照</span></div>
+    </div>
+  </div>
+
+  <!-- Viewfinder-Style Photo Aim Frame -->
+  <div id="photo-aim-frame" class="hidden">
+    <div class="pa-card">
+      <img id="pa-img" alt="Held photo aligned over world" />
+      <span class="pa-corner tl"></span><span class="pa-corner tr"></span>
+      <span class="pa-corner bl"></span><span class="pa-corner br"></span>
+      <div id="pa-status" class="pa-status ok">LMB · DEVELOP HERE <span class="zh-sub">/ 左键生成地形</span></div>
+    </div>
+  </div>
+
+  <!-- Level Intro Title Overlay (Live First-Person View) -->
+  <div id="title-overlay">
+    <div class="title-card">
+      <div class="title-tag" id="intro-tag">LEVEL 01 · FIRST LIGHT</div>
+      <h1 id="intro-title">LIMINAL FRAME</h1>
+      <div class="title-sub" id="intro-sub">Islands in the Wind · Postcards, Real Photos &amp; Carving the Sky</div>
+      <div class="title-hint">
+        <span class="pulse-dot"></span>
+        <span>CLICK TO PLAY · WASD + MOUSE · E INTERACT · RMB AIM · LMB DEVELOP · R REWIND · H HINT</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Level Select Drawer -->
+  <div id="level-drawer" class="hidden">
+    <div class="drawer-card">
+      <div class="drawer-head">
+        <div>
+          <div class="drawer-tag">LIMINAL FRAME · 7 ISLANDS</div>
+          <h2>SELECT LEVEL <span class="zh-sub">选择关卡</span></h2>
+        </div>
+        <button id="btn-drawer-close" class="icon-pill btn">✕</button>
+      </div>
+      <div id="level-list" class="level-list"></div>
+    </div>
+  </div>
+
+  <!-- Level Complete Card -->
+  <div id="end-overlay" class="hidden">
+    <div class="end-card">
+      <div class="end-tag" id="end-tag">LEVEL 01 COMPLETE</div>
+      <h2 class="end-title" id="end-title">FIRST LIGHT</h2>
+      <div class="end-stats">
+        <div class="stat"><div class="stat-val" id="stat-time">00:00</div><div class="stat-lbl">TIME</div></div>
+        <div class="stat"><div class="stat-val" id="stat-paper">0</div><div class="stat-lbl">PHOTOS</div></div>
+        <div class="stat"><div class="stat-val" id="stat-relic">0/1</div><div class="stat-lbl">RELIC</div></div>
+      </div>
+      <div class="end-teaser" id="end-teaser">
+        <div class="teaser-badge">NEXT LEVEL</div>
+        <div class="teaser-name" id="teaser-name">LEVEL 02 · CROPPING THE THORN</div>
+        <div class="teaser-line" id="teaser-line">Frame around obstacles &amp; master composition</div>
+      </div>
+      <div class="end-actions">
+        <button id="btn-next" class="end-btn primary">NEXT LEVEL</button>
+        <button id="btn-replay" class="end-btn">REPLAY</button>
+        <button id="btn-end-levels" class="end-btn">LEVELS</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./vendor/Tone.js"></script>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
